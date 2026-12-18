@@ -1,0 +1,2 @@
+# AdaptiveMusicPlugin_Example
+# Adaptive Music Plugin Example  Created and maintained by Your Name.  This project demonstrates how to implement and use the Adaptive Music Plugin in Unreal Engine.  ## License  This project is licensed under the MIT License.  You are free to use, modify, and distribute this project, including for commercial purposes, provided the original copyright notice and license are retained.
