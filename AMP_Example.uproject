@@ -38,6 +38,14 @@
 		{
 			"Name": "FullBodyIK",
 			"Enabled": true
+		},
+		{
+			"Name": "Harmonix",
+			"Enabled": true
+		},
+		{
+			"Name": "AdaptiveMusic",
+			"Enabled": true
 		}
 	]
 }

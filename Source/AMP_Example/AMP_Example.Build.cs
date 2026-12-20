@@ -16,6 +16,8 @@ public class AMP_Example : ModuleRules
 			"InputCore",
 			"EnhancedInput",
 			"AIModule",
+			"GameplayTasks",
+			"NavigationSystem",
 			"StateTreeModule",
 			"GameplayStateTreeModule",
 			"UMG",
@@ -31,7 +33,9 @@ public class AMP_Example : ModuleRules
 			"AMP_Example/Variant_Shooter",
 			"AMP_Example/Variant_Shooter/AI",
 			"AMP_Example/Variant_Shooter/UI",
-			"AMP_Example/Variant_Shooter/Weapons"
+			"AMP_Example/Variant_Shooter/Weapons",
+			"AMP_Example/Variant_Minotaur",
+			"AMP_Example/Variant_Minotaur/AI"
 		});
 
 		// Uncomment if you are using Slate UI

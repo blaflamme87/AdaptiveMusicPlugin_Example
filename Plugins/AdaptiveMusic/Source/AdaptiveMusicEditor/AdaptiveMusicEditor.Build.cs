@@ -1,0 +1,38 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+using UnrealBuildTool;
+
+public class AdaptiveMusicEditor : ModuleRules
+{
+	public AdaptiveMusicEditor(ReadOnlyTargetRules Target) : base(Target)
+	{
+		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
+
+		PublicDependencyModuleNames.AddRange(
+			new string[]
+			{
+				"Core",
+				"CoreUObject",
+				"Engine",
+			});
+
+		PrivateDependencyModuleNames.AddRange(
+			new string[]
+			{
+				"AdaptiveMusic",
+				"GameplayTags",
+				"UnrealEd",				// UEditorAssetSubsystem (delete / save)
+				"AssetRegistry",		// RegenerateAllSongs: find every song asset
+				"AssetTools",
+				"ContentBrowser",		// UContentBrowserAssetContextMenuContext, ExtendToolMenu_AssetContextMenu
+				"ToolMenus",
+				"Slate",				// FSlateNotificationManager
+				"SlateCore",
+				"MetasoundEngine",		// UMetaSoundBuilderSubsystem, UMetaSoundSourceBuilder, UMetaSoundSource
+				"MetasoundFrontend",	// FMetasoundFrontendLiteral, FMetasoundFrontendClassName
+				"MetasoundGraphCore",
+				"MetasoundEditor",		// UMetaSoundEditorSubsystem::BuildToAsset / FindOrRegisterHighestClass / SetNodeLocation
+				"HarmonixMidi",			// UMidiFile (song tempo map -> MIDI Player "MIDI File" pin)
+			});
+	}
+}
