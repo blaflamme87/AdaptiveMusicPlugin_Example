@@ -21,7 +21,11 @@ public class AMP_Example : ModuleRules
 			"StateTreeModule",
 			"GameplayStateTreeModule",
 			"UMG",
-			"Slate"
+			"Slate",
+			// Music demo (Variant_MusicDemo + minotaur focus hookup)
+			"AdaptiveMusic",
+			"GameplayAbilities",
+			"GameplayTags"
 		});
 
 		PrivateDependencyModuleNames.AddRange(new string[] { });
@@ -35,7 +39,8 @@ public class AMP_Example : ModuleRules
 			"AMP_Example/Variant_Shooter/UI",
 			"AMP_Example/Variant_Shooter/Weapons",
 			"AMP_Example/Variant_Minotaur",
-			"AMP_Example/Variant_Minotaur/AI"
+			"AMP_Example/Variant_Minotaur/AI",
+			"AMP_Example/Variant_MusicDemo"
 		});
 
 		// Uncomment if you are using Slate UI

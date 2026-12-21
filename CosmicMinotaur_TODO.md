@@ -44,10 +44,13 @@ All in `/Game/Characters/Minotaur/AI`:
 
 ## Later — Character polish
 
-- [ ] **Health, hit reactions and death** — no health system yet. Wire up `MS_Steel_HitReact_Front/Back/Left/Right` and `MS_Steel_Death_A/B` (and ragdoll via `SK_CosmicMinotaur_PhysicsAsset`)
-- [ ] **Lock movement during full-body montages** — Bash (`MS_Bash_Montage`) and Shield Bang (`MS_ShieldBang_Montage`) currently let him slide if he moves
+- [x] **Health, hit reactions and death** — done 2026-12-20 with `UEnemyHealthComponent` (800 HP, procedural additive knock-back on `spine_01`, `MS_Steel_Death_A`). See Docs/Gameplay_Reference.md §3c.
+- [x] **Ragdoll on death** via `SK_CosmicMinotaur_PhysicsAsset` (2026-12-20; ragdoll self-collision off so he settles)
+- [x] Hit-react clips: `MS_HitReact_*_Montage` play as a directional stagger (`EnemyReactionComponent`, 2026-12-21)
+- [x] Tidied `SK_CosmicMinotaur_PhysicsAsset` (2026-12-21; was:  (no body on `spine_04` or `hand_r`; both `neck_01` and `neck_02` have tiny bodies))
+- [x] **Lock movement during full-body montages** (`EnemyReactionComponent`, 2026-12-21; was:  — Bash (`MS_Bash_Montage`) and Shield Bang (`MS_ShieldBang_Montage`) currently let him slide if he moves
 - [x] **Tail physics fixed** — the RigidBody/physics-asset setup collapsed the tail into the pelvis (bad constraint frames) and ignored joint drives, so the tail is now an `AnimDynamics` chain (tail_01→tail_06) in `ABP_CosmicMinotaur`. Tune there if needed: `GravityScale` (0.35, lower = less droop), angular limits (±8/12°), damping (0.85). `PA_CosmicMinotaur_TailSim` is now unused and can be deleted
-- [ ] **Proper PBR material** — `M_CosmicMinotaur` is the generic FBX-import material (uses roughness as "shininess", ignores the metallic map)
+- [x] **Proper PBR material** — `M_CosmicMinotaur_PBR` / `MI_CosmicMinotaur` (2026-12-21; check the look by eye; was:  — `M_CosmicMinotaur` is the generic FBX-import material (uses roughness as "shininess", ignores the metallic map)
 - [x] **Player noise for hearing** — `FirstPerson/Blueprints/BPC_PlayerNoise` component on `BP_FirstPersonCharacter`: `Footstep` noise every 170 cm moved on the ground (loudness scales with speed, range 12 m) and a `Landing` noise (loudness from fall speed 0.5–1, range 20 m). Tunables + `bDrawDebug` under "Player Noise"
 - [x] **Swapped Rampage for Paragon: Steel** — 37 Steel clips retargeted into `Animations/Steel` (`MS_` prefix) via `Retarget/RTG_Steel_To_CosmicMinotaur` (spine 60% / neck 70% rotation + pelvis +5 cm to cut Steel's hunch). New `BS_Minotaur_Locomotion` (idle / combat walk 225 / jog 450), Steel jumps in the state machine, and `MS_Attack_A/B/C`, `MS_Bash` (RMB) and `MS_ShieldBang` (R) montages replace the Rampage ones in the BP and BT
 - [x] **Shield** — `Shield/SM_CosmicShield` (modelled in Blender, `M_CosmicShield` + 3 instances, glowing rim) on socket `shield_l` (lowerarm_l), attached in `BP_CosmicMinotaur`'s construction script
@@ -56,21 +59,21 @@ All in `/Game/Characters/Minotaur/AI`:
 - [ ] **Arm cleanup (proper fix)** — smooth elbow/wrist skin weights in Blender, add `lowerarm_twist_01_l/r` bones + Twist Corrective, then remove the quick-fix nodes above (they shift hand/shield position slightly)
 - [x] **Heater shield** — `Shield/SM_CosmicShield_Heater` (Blender script `%TEMP%/mino_shield/make_heater.py`: wide arched top, pointed bottom, bowed face, glowing rim, boss + spikes), same 3 material slots/MIs. Socket `shield_l` rolled 50° so the top points up in combat stance/walk/block. Old round `SM_CosmicShield` is now unused (cleanup)
 - [x] **Attack lean** — `ABP_CosmicMinotaur` bends spine_02..05 forward (Modify Bone nodes `Lean2..Lean5`, component space) by the pitch from his chest to the blackboard `TargetActor` (+`AttackAimHeightOffset` 40 cm), clamped to `MaxAttackLean` 40°, scaled by the UpperBody/DefaultSlot montage weight and smoothed (FInterpTo 8). Variables under the "Attack Lean" category
-- [ ] **Block ability** — hold-to-block input playing `MS_Steel_Ability_ShieldBlock_Deploy` → `MS_Steel_Ability_Block_Idle` (loop), optionally reducing damage taken while blocking
-- [ ] **Shield moves in the AI** — shield bash (`MS_Bash_Montage`) as a gap-closer / guard-break, `MS_ShieldBang_Montage` as the 'spotted you' taunt (it's 8 s long — trim with a montage section or play rate); ground smash clips (`MS_Steel_Ability_GroundSmah_Start/Loop/End`) are retargeted but unused
-- [ ] **Hit reacts / death** — `MS_Steel_HitReact_*`, `MS_Steel_Death_A/B` are retargeted and ready for the health system
+- [x] **Block ability** — AI-driven (2026-12-21): `BTTask_MinotaurShieldBlock` raises the shield when he's shot and walks in behind it, and `EnemyHealthComponent` guard cuts frontal damage to 20%. See Docs/Gameplay_Reference.md §3.6a. **Verify after the full build:** frontal versus rear damage while blocking.
+- [x] **Shield charge** — `BTTask_MinotaurShieldCharge` (2026-12-21): wind-up, guarded sprint, 35 damage plus a big knockback, stunned if he hits a wall. Tested in PIE. **Verify after the full build:** dodge, miss and wall stun.
+- [x] Block feedback (`NS_ShieldSpark`, `S_ShieldClang`; check by eye and ear). Still optional: a proper deploy clip (`MS_Steel_Ability_ShieldBlock_Deploy`) before the block loop
+- [x] **Shield moves in the AI** — bash and taunt are in `BT_Minotaur` (2026-12-21); ground smash still unused. Was:  — shield bash (`MS_Bash_Montage`) as a gap-closer / guard-break, `MS_ShieldBang_Montage` as the 'spotted you' taunt (it's 8 s long — trim with a montage section or play rate); ground smash clips (`MS_Steel_Ability_GroundSmah_Start/Loop/End`) are retargeted but unused
+- [x] **Hit reacts / death** — death uses `MS_Steel_Death_A`; the `MS_Steel_HitReact_*` clips are still unused (see ragdoll item above)
 - [ ] **Player has no health** — the minotaur's swings call ApplyDamage on the player, but the plain first-person character in Lvl_FirstPerson has no health (only the Shooter variant's `ShooterCharacter` does), so hits do nothing visible there
-- [ ] **Hit detection by anim notify** — replace the timed hit in `Minotaur Melee Attack` with anim notifies / a weapon trace on the fists for exact timing
-- [ ] **LODs** — mesh is ~100k verts with a single LOD; generate 2–3 LODs
+- [x] **Hit detection by anim notify** — `Minotaur Melee Hit` notify (2026-12-21; was:  — replace the timed hit in `Minotaur Melee Attack` with anim notifies / a weapon trace on the fists for exact timing)
+- [x] **LODs** — 4 LODs generated 2026-12-21 (was:  — mesh is ~100k verts with a single LOD; generate 2–3 LODs
 
 ## Music demo (plan: `Docs/MusicDemo_Steps.md`)
 
-- [ ] **[Medium] Third demo character, Blueprint-only (`BP_MusicCharacter_Blueprint`)**: shows the music wiring done entirely in a Blueprint graph.
-  - **Blocker:** `AShooterCharacter` hides weapon equip/unequip, damage and health from Blueprint (`OnDamaged` isn't Blueprint-bindable, `CurrentHP`/`CurrentWeapon` can't be read, and `TakeDamage` doesn't call Super, so `Event AnyDamage` never fires).
-  - **Suggested fix:** a thin C++ parent `AMusicDemoCharacter_Hooks : AShooterCharacter` with no music code that only exposes Blueprint events (`On Weapon Equipped/Unequipped`, `On Health Changed (Pct)`, `On Died`). The alternative is adding those events to `AShooterCharacter`.
-  - **Possible in Blueprint:** the push API, focus API, `Register Context Source`, a Blueprint context source subclass, an ASC component plus loose tags.
-  - **Needs C++:** attribute sets/GEs (Blueprint GAS = tags only, health as a variable), and the ASC tag-change binding (a Blueprint source is polled ≥4×/s or calls `Mark Context Dirty`).
-  - **Open questions:** push, light GAS pull, or both? Its own level `Lvl_MusicDemo_BP`? Thin C++ parent, or edit the template?
+- [x] **Third demo character, Blueprint-only (`BP_MusicCharacter_BpOnly`)**: the music wiring done entirely in a Blueprint graph (push). Map `Lvl_MusicDemo_BpOnly`, game mode `BP_MusicDemoGameMode_BP`, controller `BP_MusicDemoPlayerController_BP`, HUD `UI_MusicDemoHUD_BP`. Done 2026-12-20, tested in PIE.
+  - Parent `Character`; implements `ShooterWeaponHolder` and the new `MusicDemoHealable` in Blueprint.
+  - Needs a full build at some point: `MusicDemoHealable` and the pickup change went in with Live Coding.
+  - Possible later: a light GAS-pull Blueprint variant (an ASC component plus loose tags, a Blueprint context source that's polled or calls `Mark Context Dirty`). Attribute sets and effects would still need C++.
 
 ## Cleanup
 

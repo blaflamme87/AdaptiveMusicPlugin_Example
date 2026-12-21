@@ -3,6 +3,7 @@
 #include "BTTask_MinotaurMeleeAttack.h"
 
 #include "AIController.h"
+#include "AnimNotify_MinotaurMeleeHit.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
 #include "BehaviorTree/BehaviorTree.h"
@@ -82,10 +83,18 @@ EBTNodeResult::Type UBTTask_MinotaurMeleeAttack::ExecuteTask(UBehaviorTreeCompon
 
 	Anim->OnMontageEnded.AddUniqueDynamic(this, &UBTTask_MinotaurMeleeAttack::HandleMontageEnded);
 
+	// Hit time: the montage's Minotaur Melee Hit notify if it has one, else HitTimeFraction of its length.
+	float NotifyTime = -1.f;
+	float HitDelay = Duration * HitTimeFraction;
+	if (UAnimNotify_MinotaurMeleeHit::FindInMontage(Montage, NotifyTime) && NotifyTime >= 0.f)
+	{
+		HitDelay = NotifyTime / FMath::Max(0.01f, PlayRate * Montage->RateScale);
+	}
+
 	if (UWorld* World = Char->GetWorld())
 	{
 		World->GetTimerManager().SetTimer(HitTimer, FTimerDelegate::CreateUObject(this, &UBTTask_MinotaurMeleeAttack::ApplyHit),
-			FMath::Max(0.01f, Duration * HitTimeFraction), false);
+			FMath::Max(0.01f, HitDelay), false);
 	}
 
 	return EBTNodeResult::InProgress;
@@ -141,6 +150,14 @@ void UBTTask_MinotaurMeleeAttack::ApplyHit()
 	if (bInReach && bInFront)
 	{
 		UGameplayStatics::ApplyDamage(Target, Damage, Char->GetController(), Char, UDamageType::StaticClass());
+
+		float NotifyTime = 0.f;
+		const UAnimNotify_MinotaurMeleeHit* Hit = UAnimNotify_MinotaurMeleeHit::FindInMontage(ActiveMontage, NotifyTime);
+		ACharacter* TargetChar = Cast<ACharacter>(Target);
+		if (Hit && TargetChar && (Hit->KnockbackSpeed > 0.f || Hit->KnockbackLift > 0.f))
+		{
+			TargetChar->LaunchCharacter(ToTarget.GetSafeNormal() * Hit->KnockbackSpeed + FVector::UpVector * Hit->KnockbackLift, true, true);
+		}
 	}
 }
 

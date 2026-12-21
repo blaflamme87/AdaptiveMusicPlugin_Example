@@ -5,14 +5,16 @@
 
 #include "CoreMinimal.h"
 #include "UObject/Interface.h"
+#include "Templates/SubclassOf.h"
 #include "ShooterWeaponHolder.generated.h"
 
 class AShooterWeapon;
 class UAnimMontage;
 
 
-// This class does not need to be modified.
-UINTERFACE(MinimalAPI)
+// Blueprintable so a Blueprint-only character can hold the shooter weapons too.
+// C++ implementers override the *_Implementation functions; callers use IShooterWeaponHolder::Execute_*.
+UINTERFACE(MinimalAPI, Blueprintable)
 class UShooterWeaponHolder : public UInterface
 {
 	GENERATED_BODY()
@@ -28,29 +30,38 @@ class AMP_EXAMPLE_API IShooterWeaponHolder
 public:
 
 	/** Attaches a weapon's meshes to the owner */
-	virtual void AttachWeaponMeshes(AShooterWeapon* Weapon) = 0;
+	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category="Weapon Holder")
+	void AttachWeaponMeshes(AShooterWeapon* Weapon);
 
 	/** Plays the firing montage for the weapon */
-	virtual void PlayFiringMontage(UAnimMontage* Montage) = 0;
+	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category="Weapon Holder")
+	void PlayFiringMontage(UAnimMontage* Montage);
 
 	/** Applies weapon recoil to the owner */
-	virtual void AddWeaponRecoil(float Recoil) = 0;
+	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category="Weapon Holder")
+	void AddWeaponRecoil(float Recoil);
 
 	/** Updates the weapon's HUD with the current ammo count */
-	virtual void UpdateWeaponHUD(int32 CurrentAmmo, int32 MagazineSize) = 0;
+	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category="Weapon Holder")
+	void UpdateWeaponHUD(int32 CurrentAmmo, int32 MagazineSize);
 
 	/** Calculates and returns the aim location for the weapon */
-	virtual FVector GetWeaponTargetLocation() = 0;
+	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category="Weapon Holder")
+	FVector GetWeaponTargetLocation();
 
 	/** Gives a weapon of this class to the owner */
-	virtual void AddWeaponClass(const TSubclassOf<AShooterWeapon>& WeaponClass) = 0;
+	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category="Weapon Holder")
+	void AddWeaponClass(TSubclassOf<AShooterWeapon> WeaponClass);
 
 	/** Activates the passed weapon */
-	virtual void OnWeaponActivated(AShooterWeapon* Weapon) = 0;
+	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category="Weapon Holder")
+	void OnWeaponActivated(AShooterWeapon* Weapon);
 
 	/** Deactivates the passed weapon */
-	virtual void OnWeaponDeactivated(AShooterWeapon* Weapon) = 0;
+	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category="Weapon Holder")
+	void OnWeaponDeactivated(AShooterWeapon* Weapon);
 
 	/** Notifies the owner that the weapon cooldown has expired and it's ready to shoot again */
-	virtual void OnSemiWeaponRefire() = 0;
+	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category="Weapon Holder")
+	void OnSemiWeaponRefire();
 };

@@ -44,15 +44,18 @@ void AShooterWeapon::BeginPlay()
 	// subscribe to the owner's destroyed delegate
 	GetOwner()->OnDestroyed.AddDynamic(this, &AShooterWeapon::OnOwnerDestroyed);
 
-	// cast the weapon owner
-	WeaponOwner = Cast<IShooterWeaponHolder>(GetOwner());
+	// keep the owner if it's a weapon holder (C++ or Blueprint implementation)
+	WeaponOwner = (GetOwner() && GetOwner()->Implements<UShooterWeaponHolder>()) ? GetOwner() : nullptr;
 	PawnOwner = Cast<APawn>(GetOwner());
 
 	// fill the first ammo clip
 	CurrentBullets = MagazineSize;
 
 	// attach the meshes to the owner
-	WeaponOwner->AttachWeaponMeshes(this);
+	if (WeaponOwner)
+	{
+		IShooterWeaponHolder::Execute_AttachWeaponMeshes(WeaponOwner, this);
+	}
 }
 
 void AShooterWeapon::EndPlay(EEndPlayReason::Type EndPlayReason)
@@ -78,7 +81,10 @@ void AShooterWeapon::ActivateWeapon(const FName& OwnerTag)
 	SetActorHiddenInGame(false);
 
 	// notify the owner
-	WeaponOwner->OnWeaponActivated(this);
+	if (WeaponOwner)
+	{
+		IShooterWeaponHolder::Execute_OnWeaponActivated(WeaponOwner, this);
+	}
 }
 
 void AShooterWeapon::DeactivateWeapon()
@@ -90,7 +96,10 @@ void AShooterWeapon::DeactivateWeapon()
 	SetActorHiddenInGame(true);
 
 	// notify the owner
-	WeaponOwner->OnWeaponDeactivated(this);
+	if (WeaponOwner)
+	{
+		IShooterWeaponHolder::Execute_OnWeaponDeactivated(WeaponOwner, this);
+	}
 }
 
 void AShooterWeapon::StartFiring()
@@ -135,8 +144,11 @@ void AShooterWeapon::Fire()
 		return;
 	}
 	
-	// fire a projectile at the target
-	FireProjectile(WeaponOwner->GetWeaponTargetLocation());
+	// fire a projectile at the target (straight ahead of the muzzle if there's no weapon holder to aim for us)
+	const FVector Target = WeaponOwner
+		? IShooterWeaponHolder::Execute_GetWeaponTargetLocation(WeaponOwner)
+		: FirstPersonMesh->GetSocketLocation(MuzzleSocketName) + GetActorForwardVector() * 10000.0f;
+	FireProjectile(Target);
 
 	// update the time of our last shot
 	TimeOfLastShot = GetWorld()->GetTimeSeconds();
@@ -160,7 +172,10 @@ void AShooterWeapon::Fire()
 void AShooterWeapon::FireCooldownExpired()
 {
 	// notify the owner
-	WeaponOwner->OnSemiWeaponRefire();
+	if (WeaponOwner)
+	{
+		IShooterWeaponHolder::Execute_OnSemiWeaponRefire(WeaponOwner);
+	}
 }
 
 void AShooterWeapon::FireProjectile(const FVector& TargetLocation)
@@ -183,11 +198,14 @@ void AShooterWeapon::FireProjectile(const FVector& TargetLocation)
 		Projectile->SetNoiseTag(NoiseOwnerTag);
 	}
 
-	// play the firing montage
-	WeaponOwner->PlayFiringMontage(FiringMontage);
+	if (WeaponOwner)
+	{
+		// play the firing montage
+		IShooterWeaponHolder::Execute_PlayFiringMontage(WeaponOwner, FiringMontage);
 
-	// add recoil
-	WeaponOwner->AddWeaponRecoil(FiringRecoil);
+		// add recoil
+		IShooterWeaponHolder::Execute_AddWeaponRecoil(WeaponOwner, FiringRecoil);
+	}
 
 	// consume bullets
 	--CurrentBullets;
@@ -199,7 +217,10 @@ void AShooterWeapon::FireProjectile(const FVector& TargetLocation)
 	}
 
 	// update the weapon HUD
-	WeaponOwner->UpdateWeaponHUD(CurrentBullets, MagazineSize);
+	if (WeaponOwner)
+	{
+		IShooterWeaponHolder::Execute_UpdateWeaponHUD(WeaponOwner, CurrentBullets, MagazineSize);
+	}
 }
 
 FTransform AShooterWeapon::CalculateProjectileSpawnTransform(const FVector& TargetLocation) const
@@ -217,12 +238,12 @@ FTransform AShooterWeapon::CalculateProjectileSpawnTransform(const FVector& Targ
 	return FTransform(AimRot, SpawnLoc, FVector::OneVector);
 }
 
-const TSubclassOf<UAnimInstance>& AShooterWeapon::GetFirstPersonAnimInstanceClass() const
+TSubclassOf<UAnimInstance> AShooterWeapon::GetFirstPersonAnimInstanceClass() const
 {
 	return FirstPersonAnimInstanceClass;
 }
 
-const TSubclassOf<UAnimInstance>& AShooterWeapon::GetThirdPersonAnimInstanceClass() const
+TSubclassOf<UAnimInstance> AShooterWeapon::GetThirdPersonAnimInstanceClass() const
 {
 	return ThirdPersonAnimInstanceClass;
 }

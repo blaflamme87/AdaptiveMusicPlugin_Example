@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "AIController.h"
+#include "GameplayTagContainer.h"
 #include "Perception/AIPerceptionTypes.h"
 #include "MinotaurAIController.generated.h"
 
@@ -13,6 +14,8 @@ class UAISenseConfig_Hearing;
 class UAISenseConfig_Damage;
 class UBehaviorTree;
 class UDamageType;
+class UAdaptiveMusicFocusComponent;
+class APlayerState;
 
 /** High-level behavior mode, mirrored into the blackboard as an enum key. */
 UENUM(BlueprintType)
@@ -44,6 +47,10 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "Minotaur|AI")
 	EMinotaurAIState GetAIState() const { return CurrentState; }
+
+	/** Movement speed for the current AI state (what SetAIState applies). Tasks that change speed restore this. */
+	UFUNCTION(BlueprintPure, Category = "Minotaur|AI")
+	float GetStateSpeed() const;
 
 	/** Locks on to a target and switches to Attack. */
 	UFUNCTION(BlueprintCallable, Category = "Minotaur|AI")
@@ -117,9 +124,51 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "Minotaur|AI|Blackboard")
 	FName HomeLocationKey = TEXT("HomeLocation");
 
+	// --- Adaptive music -------------------------------------------------------------------------------
+	// The minotaur drives the music through an AdaptiveMusicFocusComponent on its PAWN (add it in the
+	// Blueprint). Attack engages the target player and adds HuntingFocusTag. Losing the player keeps them
+	// engaged and swaps to SearchingFocusTag. Patrol disengages. With no focus component, this does nothing.
+
+	/** Drive the pawn's AdaptiveMusicFocusComponent from the AI state. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Minotaur|AI|Music")
+	bool bDriveMusicFocus = true;
+
+	/** Focus tag while attacking a player. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Minotaur|AI|Music")
+	FGameplayTag HuntingFocusTag;
+
+	/** Focus tag while investigating after losing a player it was attacking. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Minotaur|AI|Music")
+	FGameplayTag SearchingFocusTag;
+
+	/** Focus value that receives the distance (cm) to the engaged player. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Minotaur|AI|Music", meta = (Categories = "Music.Value"))
+	FGameplayTag DistanceValueTag;
+
+	/** How often (s) the distance value is refreshed while a player is engaged. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Minotaur|AI|Music", meta = (ClampMin = 0.05, Units = "s"))
+	float DistanceUpdateInterval = 0.25f;
+
+	/** Finds the focus component on the possessed pawn (null if music isn't set up on it). */
+	UAdaptiveMusicFocusComponent* GetMusicFocus() const;
+
+	/** Applies the music focus for the current state. Called from SetAIState. */
+	void UpdateMusicFocus();
+
+	/** Engages a new player (or none), disengaging the previous one. */
+	void SetMusicEngagedPlayer(APlayerState* NewPlayer);
+
+	/** Timer: writes DistanceValueTag. */
+	void UpdateMusicDistance();
+
 private:
 
 	EMinotaurAIState CurrentState = EMinotaurAIState::Patrol;
 
 	TWeakObjectPtr<AActor> CurrentTarget;
+
+	/** Player the music focus is engaged with. Survives the player's respawn (PlayerState persists). */
+	TWeakObjectPtr<APlayerState> MusicEngagedPlayer;
+
+	FTimerHandle MusicDistanceTimer;
 };

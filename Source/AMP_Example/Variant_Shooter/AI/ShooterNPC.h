@@ -112,31 +112,31 @@ public:
 	//~Begin IShooterWeaponHolder interface
 
 	/** Attaches a weapon's meshes to the owner */
-	virtual void AttachWeaponMeshes(AShooterWeapon* Weapon) override;
+	virtual void AttachWeaponMeshes_Implementation(AShooterWeapon* Weapon) override;
 
 	/** Plays the firing montage for the weapon */
-	virtual void PlayFiringMontage(UAnimMontage* Montage) override;
+	virtual void PlayFiringMontage_Implementation(UAnimMontage* Montage) override;
 
 	/** Applies weapon recoil to the owner */
-	virtual void AddWeaponRecoil(float Recoil) override;
+	virtual void AddWeaponRecoil_Implementation(float Recoil) override;
 
 	/** Updates the weapon's HUD with the current ammo count */
-	virtual void UpdateWeaponHUD(int32 CurrentAmmo, int32 MagazineSize) override;
+	virtual void UpdateWeaponHUD_Implementation(int32 CurrentAmmo, int32 MagazineSize) override;
 
 	/** Calculates and returns the aim location for the weapon */
-	virtual FVector GetWeaponTargetLocation() override;
+	virtual FVector GetWeaponTargetLocation_Implementation() override;
 
 	/** Gives a weapon of this class to the owner */
-	virtual void AddWeaponClass(const TSubclassOf<AShooterWeapon>& WeaponClass) override;
+	virtual void AddWeaponClass_Implementation(TSubclassOf<AShooterWeapon> WeaponClass) override;
 
 	/** Activates the passed weapon */
-	virtual void OnWeaponActivated(AShooterWeapon* Weapon) override;
+	virtual void OnWeaponActivated_Implementation(AShooterWeapon* Weapon) override;
 
 	/** Deactivates the passed weapon */
-	virtual void OnWeaponDeactivated(AShooterWeapon* Weapon) override;
+	virtual void OnWeaponDeactivated_Implementation(AShooterWeapon* Weapon) override;
 
 	/** Notifies the owner that the weapon cooldown has expired and it's ready to shoot again */
-	virtual void OnSemiWeaponRefire() override;
+	virtual void OnSemiWeaponRefire_Implementation() override;
 
 	//~End IShooterWeaponHolder interface
 

@@ -36,8 +36,9 @@ class AMP_EXAMPLE_API AShooterWeapon : public AActor
 
 protected:
 
-	/** Cast pointer to the weapon owner */
-	IShooterWeaponHolder* WeaponOwner;
+	/** The weapon owner, if it implements IShooterWeaponHolder (in C++ or Blueprint). Call it through IShooterWeaponHolder::Execute_*. */
+	UPROPERTY()
+	TObjectPtr<AActor> WeaponOwner;
 
 	/** Type of projectiles this weapon will shoot */
 	UPROPERTY(EditAnywhere, Category="Ammo")
@@ -132,15 +133,19 @@ protected:
 public:
 
 	/** Activates this weapon and gets it ready to fire */
+	UFUNCTION(BlueprintCallable, Category="Weapon")
 	void ActivateWeapon(const FName& OwnerTag);
 
 	/** Deactivates this weapon */
+	UFUNCTION(BlueprintCallable, Category="Weapon")
 	void DeactivateWeapon();
 
 	/** Start firing this weapon */
+	UFUNCTION(BlueprintCallable, Category="Weapon")
 	void StartFiring();
 
 	/** Stop firing this weapon */
+	UFUNCTION(BlueprintCallable, Category="Weapon")
 	void StopFiring();
 
 protected:
@@ -168,14 +173,18 @@ public:
 	USkeletalMeshComponent* GetThirdPersonMesh() const { return ThirdPersonMesh; };
 
 	/** Returns the first person anim instance class */
-	const TSubclassOf<UAnimInstance>& GetFirstPersonAnimInstanceClass() const;
+	UFUNCTION(BlueprintPure, Category="Weapon")
+	TSubclassOf<UAnimInstance> GetFirstPersonAnimInstanceClass() const;
 
 	/** Returns the third person anim instance class */
-	const TSubclassOf<UAnimInstance>& GetThirdPersonAnimInstanceClass() const;
+	UFUNCTION(BlueprintPure, Category="Weapon")
+	TSubclassOf<UAnimInstance> GetThirdPersonAnimInstanceClass() const;
 
 	/** Returns the magazine size */
+	UFUNCTION(BlueprintPure, Category="Weapon")
 	int32 GetMagazineSize() const { return MagazineSize; };
 
 	/** Returns the current bullet count */
+	UFUNCTION(BlueprintPure, Category="Weapon")
 	int32 GetBulletCount() const { return CurrentBullets; }
 };

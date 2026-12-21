@@ -12,7 +12,8 @@ class UBehaviorTreeComponent;
 
 /**
  *  Faces the target, plays one of the attack montages and finishes when it ends.
- *  Part-way through the swing it applies damage if the target is still in reach and in front.
+ *  Part-way through the swing it applies damage if the target is still in reach and in front: at the montage's
+ *  Minotaur Melee Hit notify (which can also add knockback), or at HitTimeFraction if it has none.
  */
 UCLASS(meta = (DisplayName = "Minotaur Melee Attack"))
 class AMP_EXAMPLE_API UBTTask_MinotaurMeleeAttack : public UBTTaskNode
@@ -52,7 +53,7 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "Attack|Damage", meta = (ClampMin = "0"))
 	float HitRange = 360.f;
 
-	/** When in the montage the hit lands, as a fraction of its length. */
+	/** When in the montage the hit lands, as a fraction of its length. Ignored if the montage has a Minotaur Melee Hit notify. */
 	UPROPERTY(EditAnywhere, Category = "Attack|Damage", meta = (ClampMin = "0", ClampMax = "1"))
 	float HitTimeFraction = 0.45f;
 

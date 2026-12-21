@@ -2,10 +2,13 @@
 
 #include "MinotaurAIController.h"
 
+#include "AdaptiveMusicFocusComponent.h"
 #include "BehaviorTree/BehaviorTree.h"
 #include "BehaviorTree/BlackboardComponent.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
+#include "GameFramework/PlayerState.h"
+#include "MusicDemoTags.h"
 #include "Perception/AIPerceptionComponent.h"
 #include "Perception/AIPerceptionSystem.h"
 #include "Perception/AISense_Damage.h"
@@ -14,6 +17,7 @@
 #include "Perception/AISenseConfig_Damage.h"
 #include "Perception/AISenseConfig_Hearing.h"
 #include "Perception/AISenseConfig_Sight.h"
+#include "TimerManager.h"
 
 AMinotaurAIController::AMinotaurAIController()
 {
@@ -44,6 +48,10 @@ AMinotaurAIController::AMinotaurAIController()
 	MinotaurPerception->SetDominantSense(UAISense_Sight::StaticClass());
 
 	SetPerceptionComponent(*MinotaurPerception);
+
+	HuntingFocusTag = MusicDemoTags::Enemy_Minotaur_Hunting;
+	SearchingFocusTag = MusicDemoTags::Enemy_Minotaur_Searching;
+	DistanceValueTag = MusicDemoTags::Music_Value_EnemyDistance;
 }
 
 void AMinotaurAIController::OnPossess(APawn* InPawn)
@@ -78,6 +86,14 @@ void AMinotaurAIController::OnUnPossess()
 	}
 	MinotaurPerception->OnTargetPerceptionUpdated.RemoveDynamic(this, &AMinotaurAIController::HandleTargetPerceptionUpdated);
 
+	// Release the music before losing the pawn (the focus component lives on it).
+	SetMusicEngagedPlayer(nullptr);
+	if (UAdaptiveMusicFocusComponent* Focus = GetMusicFocus())
+	{
+		Focus->RemoveFocusTag(HuntingFocusTag);
+		Focus->RemoveFocusTag(SearchingFocusTag);
+	}
+
 	CurrentTarget.Reset();
 	Super::OnUnPossess();
 }
@@ -102,6 +118,18 @@ void AMinotaurAIController::SetAIState(EMinotaurAIState NewState)
 			case EMinotaurAIState::Attack:      Move->MaxWalkSpeed = AttackSpeed; break;
 			}
 		}
+	}
+
+	UpdateMusicFocus();
+}
+
+float AMinotaurAIController::GetStateSpeed() const
+{
+	switch (CurrentState)
+	{
+	case EMinotaurAIState::Patrol:      return PatrolSpeed;
+	case EMinotaurAIState::Investigate: return InvestigateSpeed;
+	default:                            return AttackSpeed;
 	}
 }
 
@@ -216,4 +244,96 @@ void AMinotaurAIController::HandlePawnTakeAnyDamage(AActor* DamagedActor, float 
 	const FVector EventLocation = InstigatorActor ? InstigatorActor->GetActorLocation() : DamagedActor->GetActorLocation();
 
 	UAISense_Damage::ReportDamageEvent(this, DamagedActor, InstigatorActor, Damage, EventLocation, DamagedActor->GetActorLocation());
+}
+
+UAdaptiveMusicFocusComponent* AMinotaurAIController::GetMusicFocus() const
+{
+	const APawn* MyPawn = GetPawn();
+	return MyPawn ? MyPawn->FindComponentByClass<UAdaptiveMusicFocusComponent>() : nullptr;
+}
+
+void AMinotaurAIController::UpdateMusicFocus()
+{
+	UAdaptiveMusicFocusComponent* Focus = bDriveMusicFocus ? GetMusicFocus() : nullptr;
+	if (!Focus)
+	{
+		return;
+	}
+
+	switch (CurrentState)
+	{
+	case EMinotaurAIState::Attack:
+	{
+		// SetAIState(Attack) is called after CurrentTarget is set, so this is the player we're fighting.
+		const APawn* TargetPawn = Cast<APawn>(CurrentTarget.Get());
+		SetMusicEngagedPlayer(TargetPawn ? TargetPawn->GetPlayerState() : nullptr);
+		Focus->AddFocusTag(HuntingFocusTag);
+		Focus->RemoveFocusTag(SearchingFocusTag);
+		break;
+	}
+
+	case EMinotaurAIState::Investigate:
+		// Still engaged only if we were fighting someone: "it lost you and it's looking for you".
+		// A noise heard while patrolling investigates without touching the music.
+		Focus->RemoveFocusTag(HuntingFocusTag);
+		if (MusicEngagedPlayer.IsValid())
+		{
+			Focus->AddFocusTag(SearchingFocusTag);
+		}
+		break;
+
+	case EMinotaurAIState::Patrol:
+		SetMusicEngagedPlayer(nullptr);
+		Focus->RemoveFocusTag(HuntingFocusTag);
+		Focus->RemoveFocusTag(SearchingFocusTag);
+		break;
+	}
+}
+
+void AMinotaurAIController::SetMusicEngagedPlayer(APlayerState* NewPlayer)
+{
+	APlayerState* OldPlayer = MusicEngagedPlayer.Get();
+	if (OldPlayer == NewPlayer)
+	{
+		return;
+	}
+
+	UAdaptiveMusicFocusComponent* Focus = GetMusicFocus();
+
+	if (Focus && OldPlayer)
+	{
+		Focus->SetEngaged(OldPlayer, false);
+	}
+
+	MusicEngagedPlayer = NewPlayer;
+
+	if (Focus && NewPlayer)
+	{
+		Focus->SetEngaged(NewPlayer, true);
+	}
+
+	FTimerManager& Timers = GetWorldTimerManager();
+	if (NewPlayer && DistanceValueTag.IsValid())
+	{
+		UpdateMusicDistance();
+		Timers.SetTimer(MusicDistanceTimer, this, &AMinotaurAIController::UpdateMusicDistance, DistanceUpdateInterval, true);
+	}
+	else
+	{
+		Timers.ClearTimer(MusicDistanceTimer);
+	}
+}
+
+void AMinotaurAIController::UpdateMusicDistance()
+{
+	UAdaptiveMusicFocusComponent* Focus = GetMusicFocus();
+	const APlayerState* Player = MusicEngagedPlayer.Get();
+	const APawn* MyPawn = GetPawn();
+	const APawn* PlayerPawn = Player ? Player->GetPawn() : nullptr;
+
+	// Between the player's death and respawn there is no pawn; keep the last value.
+	if (Focus && MyPawn && PlayerPawn)
+	{
+		Focus->SetValue(DistanceValueTag, FVector::Dist(MyPawn->GetActorLocation(), PlayerPawn->GetActorLocation()));
+	}
 }

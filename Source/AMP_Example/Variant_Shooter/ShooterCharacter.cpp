@@ -168,7 +168,7 @@ void AShooterCharacter::DoSwitchWeapon()
 	}
 }
 
-void AShooterCharacter::AttachWeaponMeshes(AShooterWeapon* Weapon)
+void AShooterCharacter::AttachWeaponMeshes_Implementation(AShooterWeapon* Weapon)
 {
 	const FAttachmentTransformRules AttachmentRule(EAttachmentRule::SnapToTarget, false);
 
@@ -181,23 +181,23 @@ void AShooterCharacter::AttachWeaponMeshes(AShooterWeapon* Weapon)
 	
 }
 
-void AShooterCharacter::PlayFiringMontage(UAnimMontage* Montage)
+void AShooterCharacter::PlayFiringMontage_Implementation(UAnimMontage* Montage)
 {
 	// stub
 }
 
-void AShooterCharacter::AddWeaponRecoil(float Recoil)
+void AShooterCharacter::AddWeaponRecoil_Implementation(float Recoil)
 {
 	// apply the recoil as pitch input
 	AddControllerPitchInput(Recoil);
 }
 
-void AShooterCharacter::UpdateWeaponHUD(int32 CurrentAmmo, int32 MagazineSize)
+void AShooterCharacter::UpdateWeaponHUD_Implementation(int32 CurrentAmmo, int32 MagazineSize)
 {
 	OnBulletCountUpdated.Broadcast(MagazineSize, CurrentAmmo);
 }
 
-FVector AShooterCharacter::GetWeaponTargetLocation()
+FVector AShooterCharacter::GetWeaponTargetLocation_Implementation()
 {
 	// trace ahead from the camera viewpoint
 	FHitResult OutHit;
@@ -214,7 +214,7 @@ FVector AShooterCharacter::GetWeaponTargetLocation()
 	return OutHit.bBlockingHit ? OutHit.ImpactPoint : OutHit.TraceEnd;
 }
 
-void AShooterCharacter::AddWeaponClass(const TSubclassOf<AShooterWeapon>& WeaponClass)
+void AShooterCharacter::AddWeaponClass_Implementation(TSubclassOf<AShooterWeapon> WeaponClass)
 {
 	// do we already own this weapon?
 	AShooterWeapon* OwnedWeapon = FindWeaponOfType(WeaponClass);
@@ -248,7 +248,7 @@ void AShooterCharacter::AddWeaponClass(const TSubclassOf<AShooterWeapon>& Weapon
 	}
 }
 
-void AShooterCharacter::OnWeaponActivated(AShooterWeapon* Weapon)
+void AShooterCharacter::OnWeaponActivated_Implementation(AShooterWeapon* Weapon)
 {
 	// update the bullet counter
 	OnBulletCountUpdated.Broadcast(Weapon->GetMagazineSize(), Weapon->GetBulletCount());
@@ -258,12 +258,12 @@ void AShooterCharacter::OnWeaponActivated(AShooterWeapon* Weapon)
 	GetMesh()->SetAnimInstanceClass(Weapon->GetThirdPersonAnimInstanceClass());
 }
 
-void AShooterCharacter::OnWeaponDeactivated(AShooterWeapon* Weapon)
+void AShooterCharacter::OnWeaponDeactivated_Implementation(AShooterWeapon* Weapon)
 {
 	// unused
 }
 
-void AShooterCharacter::OnSemiWeaponRefire()
+void AShooterCharacter::OnSemiWeaponRefire_Implementation()
 {
 	// unused
 }

@@ -54,7 +54,7 @@ float AShooterNPC::TakeDamage(float Damage, struct FDamageEvent const& DamageEve
 	return Damage;
 }
 
-void AShooterNPC::AttachWeaponMeshes(AShooterWeapon* WeaponToAttach)
+void AShooterNPC::AttachWeaponMeshes_Implementation(AShooterWeapon* WeaponToAttach)
 {
 	const FAttachmentTransformRules AttachmentRule(EAttachmentRule::SnapToTarget, false);
 
@@ -70,22 +70,22 @@ void AShooterNPC::AttachWeaponMeshes(AShooterWeapon* WeaponToAttach)
 	GetMesh()->SetAnimInstanceClass(WeaponToAttach->GetThirdPersonAnimInstanceClass());
 }
 
-void AShooterNPC::PlayFiringMontage(UAnimMontage* Montage)
+void AShooterNPC::PlayFiringMontage_Implementation(UAnimMontage* Montage)
 {
 	// unused
 }
 
-void AShooterNPC::AddWeaponRecoil(float Recoil)
+void AShooterNPC::AddWeaponRecoil_Implementation(float Recoil)
 {
 	// unused
 }
 
-void AShooterNPC::UpdateWeaponHUD(int32 CurrentAmmo, int32 MagazineSize)
+void AShooterNPC::UpdateWeaponHUD_Implementation(int32 CurrentAmmo, int32 MagazineSize)
 {
 	// unused
 }
 
-FVector AShooterNPC::GetWeaponTargetLocation()
+FVector AShooterNPC::GetWeaponTargetLocation_Implementation()
 {
 	// start aiming from the camera location
 	const FVector AimSource = GetFirstPersonCameraComponent()->GetComponentLocation();
@@ -128,22 +128,22 @@ FVector AShooterNPC::GetWeaponTargetLocation()
 	return OutHit.bBlockingHit ? OutHit.ImpactPoint : OutHit.TraceEnd;
 }
 
-void AShooterNPC::AddWeaponClass(const TSubclassOf<AShooterWeapon>& InWeaponClass)
+void AShooterNPC::AddWeaponClass_Implementation(TSubclassOf<AShooterWeapon> InWeaponClass)
 {
 	// unused
 }
 
-void AShooterNPC::OnWeaponActivated(AShooterWeapon* InWeapon)
+void AShooterNPC::OnWeaponActivated_Implementation(AShooterWeapon* InWeapon)
 {
 	// unused
 }
 
-void AShooterNPC::OnWeaponDeactivated(AShooterWeapon* InWeapon)
+void AShooterNPC::OnWeaponDeactivated_Implementation(AShooterWeapon* InWeapon)
 {
 	// unused
 }
 
-void AShooterNPC::OnSemiWeaponRefire()
+void AShooterNPC::OnSemiWeaponRefire_Implementation()
 {
 	// are we still shooting?
 	if (bIsShooting)

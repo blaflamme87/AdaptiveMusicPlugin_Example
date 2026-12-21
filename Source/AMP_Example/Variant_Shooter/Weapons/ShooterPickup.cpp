@@ -72,9 +72,10 @@ void AShooterPickup::EndPlay(const EEndPlayReason::Type EndPlayReason)
 void AShooterPickup::OnOverlap(UPrimitiveComponent* OverlappedComponent, AActor* OtherActor, UPrimitiveComponent* OtherComp, int32 OtherBodyIndex, bool bFromSweep, const FHitResult& SweepResult)
 {
 	// have we collided against a weapon holder?
-	if (IShooterWeaponHolder* WeaponHolder = Cast<IShooterWeaponHolder>(OtherActor))
+	// (Implements<> also finds Blueprint implementations, which a C++ Cast<> would miss)
+	if (OtherActor && OtherActor->Implements<UShooterWeaponHolder>())
 	{
-		WeaponHolder->AddWeaponClass(WeaponClass);
+		IShooterWeaponHolder::Execute_AddWeaponClass(OtherActor, WeaponClass);
 
 		// hide the weapon mesh
 		if (Mesh)

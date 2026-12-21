@@ -6,7 +6,11 @@
 #include "BehaviorTree/BehaviorTreeComponent.h"
 #include "BehaviorTree/BlackboardComponent.h"
 #include "BehaviorTree/BlackboardData.h"
+#include "Components/CapsuleComponent.h"
+#include "Engine/World.h"
+#include "GameFramework/Character.h"
 #include "MinotaurAIController.h"
+#include "Variant_MusicDemo/EnemyHealthComponent.h"
 
 UBTService_MinotaurCombat::UBTService_MinotaurCombat()
 {
@@ -23,6 +27,15 @@ UBTService_MinotaurCombat::UBTService_MinotaurCombat()
 
 	InAttackRangeKey.AddBoolFilter(this, GET_MEMBER_NAME_CHECKED(UBTService_MinotaurCombat, InAttackRangeKey));
 	InAttackRangeKey.SelectedKeyName = TEXT("InAttackRange");
+
+	CanChargeKey.AddBoolFilter(this, GET_MEMBER_NAME_CHECKED(UBTService_MinotaurCombat, CanChargeKey));
+	CanChargeKey.SelectedKeyName = NAME_None;
+
+	ChargedTargetKey.AddObjectFilter(this, GET_MEMBER_NAME_CHECKED(UBTService_MinotaurCombat, ChargedTargetKey), AActor::StaticClass());
+	ChargedTargetKey.SelectedKeyName = NAME_None;
+
+	UnderFireKey.AddBoolFilter(this, GET_MEMBER_NAME_CHECKED(UBTService_MinotaurCombat, UnderFireKey));
+	UnderFireKey.SelectedKeyName = NAME_None;
 }
 
 void UBTService_MinotaurCombat::InitializeFromAsset(UBehaviorTree& Asset)
@@ -33,6 +46,9 @@ void UBTService_MinotaurCombat::InitializeFromAsset(UBehaviorTree& Asset)
 	{
 		TargetKey.ResolveSelectedKey(*BBAsset);
 		InAttackRangeKey.ResolveSelectedKey(*BBAsset);
+		CanChargeKey.ResolveSelectedKey(*BBAsset);
+		UnderFireKey.ResolveSelectedKey(*BBAsset);
+		ChargedTargetKey.ResolveSelectedKey(*BBAsset);
 	}
 }
 
@@ -53,13 +69,63 @@ void UBTService_MinotaurCombat::TickNode(UBehaviorTreeComponent& OwnerComp, uint
 	{
 		// Target died, was destroyed or stopped being player-controlled.
 		BB->SetValueAsBool(InAttackRangeKey.SelectedKeyName, false);
+		if (CanChargeKey.IsSet())
+		{
+			BB->SetValueAsBool(CanChargeKey.SelectedKeyName, false);
+		}
 		AIC->ClearTarget(false);
 		return;
 	}
 
 	FVector ToTarget = Target->GetActorLocation() - Pawn->GetActorLocation();
+	const float HeightDiff = ToTarget.Z;
 	ToTarget.Z = 0.f;
-	BB->SetValueAsBool(InAttackRangeKey.SelectedKeyName, ToTarget.Size() <= AttackRange);
+	const float Distance = ToTarget.Size();
+	BB->SetValueAsBool(InAttackRangeKey.SelectedKeyName, Distance <= AttackRange);
+
+	if (CanChargeKey.IsSet())
+	{
+		// Compare feet, not centres: the minotaur's capsule is twice the player's height.
+		float FeetDiff = HeightDiff;
+		const ACharacter* SelfChar = Cast<ACharacter>(Pawn);
+		const ACharacter* TargetChar = Cast<ACharacter>(Target);
+		if (SelfChar && TargetChar)
+		{
+			FeetDiff -= TargetChar->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() - SelfChar->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+		}
+
+		// Until he has charged this target once, use the wider opening ranges (and the charge outranks
+		// the bash and swing in the tree), so the charge reliably opens the fight.
+		const bool bOpening = ChargedTargetKey.IsSet() && BB->GetValueAsObject(ChargedTargetKey.SelectedKeyName) != Target;
+		// Below half health he's enraged: he charges from almost anywhere (the cooldown decorator still gates it).
+		const UEnemyHealthComponent* HealthComp = Pawn->FindComponentByClass<UEnemyHealthComponent>();
+		const bool bEnraged = HealthComp && HealthComp->GetMaxHealth() > 0.f && EnragedHealthFraction > 0.f
+			&& HealthComp->GetHealth() <= HealthComp->GetMaxHealth() * EnragedHealthFraction;
+		float MinRange = ChargeMinRange;
+		float MaxRange = ChargeMaxRange;
+		if (bEnraged)
+		{
+			MinRange = EnragedChargeMinRange;
+			MaxRange = EnragedChargeMaxRange;
+		}
+		else if (bOpening)
+		{
+			MinRange = OpeningChargeMinRange;
+			MaxRange = OpeningChargeMaxRange;
+		}
+		const bool bCanCharge = Distance >= MinRange && Distance <= MaxRange
+			&& FMath::Abs(FeetDiff) <= ChargeMaxHeightDifference
+			&& AIC->LineOfSightTo(Target);
+		BB->SetValueAsBool(CanChargeKey.SelectedKeyName, bCanCharge);
+	}
+
+	if (UnderFireKey.IsSet())
+	{
+		const UEnemyHealthComponent* Health = Pawn->FindComponentByClass<UEnemyHealthComponent>();
+		const UWorld* World = Pawn->GetWorld();
+		const bool bUnderFire = Health && World && (World->GetTimeSeconds() - Health->GetLastDamageTime()) <= UnderFireWindow;
+		BB->SetValueAsBool(UnderFireKey.SelectedKeyName, bUnderFire);
+	}
 }
 
 FString UBTService_MinotaurCombat::GetStaticDescription() const
