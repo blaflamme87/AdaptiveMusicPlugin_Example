@@ -24,7 +24,7 @@ void UAdaptiveMusicDirectorComponent::BeginPlay()
 	{
 		if (UWorld* World = GetWorld())
 		{
-			if (UAdaptiveMusicSubsystem* MusicSubsystem = World->GetSubsystem<UAdaptiveMusicSubsystem>())
+			if (UAdaptiveMusicSubsystem* MusicSubsystem = UAdaptiveMusicSubsystem::Get(World))
 			{
 				MusicSubsystem->SetDirectorConfig(DirectorConfig);
 			}
@@ -38,9 +38,13 @@ void UAdaptiveMusicDirectorComponent::EndPlay(const EEndPlayReason::Type EndPlay
 	{
 		if (UWorld* World = GetWorld())
 		{
-			if (UAdaptiveMusicSubsystem* MusicSubsystem = World->GetSubsystem<UAdaptiveMusicSubsystem>())
+			if (UAdaptiveMusicSubsystem* MusicSubsystem = UAdaptiveMusicSubsystem::Get(World))
 			{
-				MusicSubsystem->ClearDirectorConfig();
+				// Only clear our own config: with seamless travel the next level's director may already have set its own.
+				if (MusicSubsystem->GetDirectorConfig() == DirectorConfig)
+				{
+					MusicSubsystem->ClearDirectorConfig();
+				}
 			}
 		}
 	}

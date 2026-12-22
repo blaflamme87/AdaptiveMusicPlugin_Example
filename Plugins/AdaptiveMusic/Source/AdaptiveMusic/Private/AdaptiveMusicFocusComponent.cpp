@@ -42,7 +42,7 @@ void UAdaptiveMusicFocusComponent::BeginPlay()
 	{
 		if (UWorld* World = GetWorld())
 		{
-			if (UAdaptiveMusicSubsystem* MusicSubsystem = World->GetSubsystem<UAdaptiveMusicSubsystem>())
+			if (UAdaptiveMusicSubsystem* MusicSubsystem = UAdaptiveMusicSubsystem::Get(World))
 			{
 				MusicSubsystem->RegisterFocusComponent(this);
 			}
@@ -56,7 +56,7 @@ void UAdaptiveMusicFocusComponent::EndPlay(const EEndPlayReason::Type EndPlayRea
 	{
 		if (UWorld* World = GetWorld())
 		{
-			if (UAdaptiveMusicSubsystem* MusicSubsystem = World->GetSubsystem<UAdaptiveMusicSubsystem>())
+			if (UAdaptiveMusicSubsystem* MusicSubsystem = UAdaptiveMusicSubsystem::Get(World))
 			{
 				MusicSubsystem->UnregisterFocusComponent(this);
 			}

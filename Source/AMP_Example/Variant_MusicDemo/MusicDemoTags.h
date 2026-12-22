@@ -23,9 +23,10 @@ namespace MusicDemoTags
 	AMP_EXAMPLE_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Player_State_Hurt);
 	AMP_EXAMPLE_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Player_State_Dead);
 
-	/** Minotaur focus tags (set on its AdaptiveMusicFocusComponent by the AI controller). */
+	/** Minotaur state tags (set on its ability system by the AI controller; its Music component's modes follow them). */
 	AMP_EXAMPLE_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Enemy_Minotaur_Hunting);
 	AMP_EXAMPLE_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Enemy_Minotaur_Searching);
+	AMP_EXAMPLE_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Enemy_Minotaur_Enraged);
 
 	/** Distance (cm) from the minotaur to the player it is engaged with. Not part of the plugin. */
 	AMP_EXAMPLE_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Music_Value_EnemyDistance);

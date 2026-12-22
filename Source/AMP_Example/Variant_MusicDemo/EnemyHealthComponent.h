@@ -28,6 +28,9 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FEnemyBlockedSignature, float, Dama
  *  has a physics asset), keeping its velocity plus a shove away from the killing hit. Without a physics asset
  *  it plays DeathAnimation once instead. The body is removed after CorpseLifeSpan.
  *
+ *  Respawn: if bRespawn, a fresh copy of the enemy (same class, class defaults) appears where this one started
+ *  RespawnDelay seconds after it died, and gets a new AI controller.
+ *
  *  Guard: while SetGuarding(true) is on (the minotaur's shield block and charge), hits whose source is inside the
  *  front cone (GuardHalfAngle) only deal GuardDamageMultiplier of their damage and get a smaller knock-back.
  *  Hits from the sides and back are not blocked.
@@ -113,6 +116,14 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Health")
 	float GetLastDamageTime() const { return LastDamageTime; }
 
+	/** Spawn a fresh copy of this enemy where it started, RespawnDelay after it dies. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Health|Respawn")
+	bool bRespawn = true;
+
+	/** Seconds from death to the respawn. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Health|Respawn", meta = (ClampMin = 0, Units = "s", EditCondition = "bRespawn"))
+	float RespawnDelay = 30.f;
+
 	UPROPERTY(BlueprintAssignable, Category = "Health")
 	FEnemyDiedSignature OnDied;
 
@@ -149,6 +160,12 @@ protected:
 private:
 	float Health = 0.f;
 	bool bDead = false;
+
+	/** Where the owner started (the respawn point). */
+	FTransform SpawnTransform;
+
+	/** Schedules the respawn on the world's timer manager (it outlives the corpse). */
+	void ScheduleRespawn();
 	bool bGuarding = false;
 	float LastDamageTime = -1000.f;
 

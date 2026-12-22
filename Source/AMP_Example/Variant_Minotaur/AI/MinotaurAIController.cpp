@@ -2,6 +2,8 @@
 
 #include "MinotaurAIController.h"
 
+#include "AbilitySystemComponent.h"
+#include "AbilitySystemGlobals.h"
 #include "AdaptiveMusicFocusComponent.h"
 #include "BehaviorTree/BehaviorTree.h"
 #include "BehaviorTree/BlackboardComponent.h"
@@ -9,6 +11,7 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerState.h"
 #include "MusicDemoTags.h"
+#include "Variant_MusicDemo/EnemyHealthComponent.h"
 #include "Perception/AIPerceptionComponent.h"
 #include "Perception/AIPerceptionSystem.h"
 #include "Perception/AISense_Damage.h"
@@ -51,6 +54,7 @@ AMinotaurAIController::AMinotaurAIController()
 
 	HuntingFocusTag = MusicDemoTags::Enemy_Minotaur_Hunting;
 	SearchingFocusTag = MusicDemoTags::Enemy_Minotaur_Searching;
+	EnragedTag = MusicDemoTags::Enemy_Minotaur_Enraged;
 	DistanceValueTag = MusicDemoTags::Music_Value_EnemyDistance;
 }
 
@@ -86,7 +90,8 @@ void AMinotaurAIController::OnUnPossess()
 	}
 	MinotaurPerception->OnTargetPerceptionUpdated.RemoveDynamic(this, &AMinotaurAIController::HandleTargetPerceptionUpdated);
 
-	// Release the music before losing the pawn (the focus component lives on it).
+	// Clear the state tags before losing the pawn (its ability system and Music component live on it).
+	ClearStateTags();
 	SetMusicEngagedPlayer(nullptr);
 	if (UAdaptiveMusicFocusComponent* Focus = GetMusicFocus())
 	{
@@ -244,6 +249,12 @@ void AMinotaurAIController::HandlePawnTakeAnyDamage(AActor* DamagedActor, float 
 	const FVector EventLocation = InstigatorActor ? InstigatorActor->GetActorLocation() : DamagedActor->GetActorLocation();
 
 	UAISense_Damage::ReportDamageEvent(this, DamagedActor, InstigatorActor, Damage, EventLocation, DamagedActor->GetActorLocation());
+
+	// The health component may handle this damage after us: check the Enraged tag next tick.
+	if (bSetStateTags)
+	{
+		GetWorldTimerManager().SetTimerForNextTick(this, &AMinotaurAIController::UpdateStateTags);
+	}
 }
 
 UAdaptiveMusicFocusComponent* AMinotaurAIController::GetMusicFocus() const
@@ -252,8 +263,62 @@ UAdaptiveMusicFocusComponent* AMinotaurAIController::GetMusicFocus() const
 	return MyPawn ? MyPawn->FindComponentByClass<UAdaptiveMusicFocusComponent>() : nullptr;
 }
 
+void AMinotaurAIController::UpdateStateTags()
+{
+	APawn* ControlledPawn = GetPawn();
+	if (!bSetStateTags || !ControlledPawn)
+	{
+		return;
+	}
+	UAbilitySystemComponent* ASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(ControlledPawn);
+	if (!ASC)
+	{
+		return;
+	}
+
+	bool bEnraged = false;
+	if (bFightingPlayer && EnragedHealthFraction > 0.f)
+	{
+		const UEnemyHealthComponent* Health = ControlledPawn->FindComponentByClass<UEnemyHealthComponent>();
+		bEnraged = Health && Health->GetMaxHealth() > 0.f && !Health->IsDead()
+			&& Health->GetHealth() <= Health->GetMaxHealth() * EnragedHealthFraction;
+	}
+	const bool bHunting = bFightingPlayer && CurrentState == EMinotaurAIState::Attack;
+
+	auto SetTag = [ASC](const FGameplayTag& Tag, bool bHas)
+	{
+		if (Tag.IsValid())
+		{
+			ASC->SetLooseGameplayTagCount(Tag, bHas ? 1 : 0);
+		}
+	};
+	SetTag(HuntingFocusTag, bHunting);
+	SetTag(SearchingFocusTag, bFightingPlayer && !bHunting);
+	SetTag(EnragedTag, bEnraged);
+}
+
+void AMinotaurAIController::ClearStateTags()
+{
+	bFightingPlayer = false;
+	UpdateStateTags();
+}
+
 void AMinotaurAIController::UpdateMusicFocus()
 {
+	{
+		const APawn* TargetPawn = Cast<APawn>(CurrentTarget.Get());
+		if (CurrentState == EMinotaurAIState::Attack)
+		{
+			bFightingPlayer = TargetPawn && TargetPawn->IsPlayerControlled();
+		}
+		else if (CurrentState == EMinotaurAIState::Patrol)
+		{
+			bFightingPlayer = false;
+		}
+		// Investigate keeps bFightingPlayer: searching for a player it was fighting still counts.
+		UpdateStateTags();
+	}
+
 	UAdaptiveMusicFocusComponent* Focus = bDriveMusicFocus ? GetMusicFocus() : nullptr;
 	if (!Focus)
 	{

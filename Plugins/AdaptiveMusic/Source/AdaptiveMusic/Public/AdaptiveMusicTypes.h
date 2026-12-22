@@ -12,6 +12,7 @@
 class USoundBase;
 class USoundWave;
 class UAdaptiveMusicSongDefinition;
+class UMidiFile;
 
 /** When a music change is allowed to take effect (measured on the song's own musical clock). */
 UENUM(BlueprintType)
@@ -264,6 +265,74 @@ struct FAdaptiveMusicStartOptions
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Music",
 		meta = (InvalidEnumValues = "Resume", EditCondition = "Mode == EAdaptiveMusicStartMode::Resume", EditConditionHides))
 	EAdaptiveMusicStartMode FallbackMode = EAdaptiveMusicStartMode::FromStart;
+};
+
+/**
+ * A short one-shot played when a song starts or finishes (all optional; an empty Sound does nothing).
+ * Start stinger: plays when the song is switched to. With Wait For Stinger the song itself starts when the stinger ends
+ * (a lead-in); without, they start together.
+ * Finish stinger: plays when the music moves from this song to a LOWER-priority song, or to silence (the song ended,
+ * for example the boss died). It does not play when a higher- or equal-priority song interrupts it. With Wait For
+ * Stinger the next music waits until it ends; without, the next song starts right away under it.
+ */
+USTRUCT(BlueprintType)
+struct ADAPTIVEMUSIC_API FAdaptiveMusicStinger
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Music")
+	TObjectPtr<USoundBase> Sound = nullptr;
+
+	/** Optional MIDI file of the stinger (same tempo as the song); its length is how long the stinger lasts. Empty = the sound's duration. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Music")
+	TObjectPtr<UMidiFile> TempoMap = nullptr;
+
+	/** Start: the song waits for the stinger to end. Finish: the next music waits for it to end. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Music")
+	bool bWaitForStinger = true;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Music", meta = (Units = "dB"))
+	float VolumeDb = 0.0f;
+
+	bool IsSet() const { return Sound != nullptr; }
+
+	/** Musical length in seconds (TempoMap, else the sound's duration; 0 if unknown or looping). */
+	float GetLengthSeconds() const;
+};
+
+/** What kind of change a music event describes (for the music HUD and OnMusicEvent). */
+UENUM(BlueprintType)
+enum class EAdaptiveMusicEventKind : uint8
+{
+	/** The wanted song changed, or a song started playing. */
+	Song,
+	Stinger,
+	LayerOn,
+	LayerOff,
+	/** A muffle or volume change on the mix. */
+	Effect,
+	TagAdded,
+	TagRemoved,
+	/** A Music component turned on or off, or changed mode. */
+	Request,
+	Info
+};
+
+/** One line of the music log: what changed and why. */
+USTRUCT(BlueprintType)
+struct FAdaptiveMusicEvent
+{
+	GENERATED_BODY()
+
+	/** Music time (seconds, UAdaptiveMusicSubsystem::GetMusicTime) when it happened. */
+	UPROPERTY(BlueprintReadOnly, Category = "Music")
+	double Time = 0.0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Music")
+	EAdaptiveMusicEventKind Kind = EAdaptiveMusicEventKind::Info;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Music")
+	FString Text;
 };
 
 /** How the music changes from the current song to another. */

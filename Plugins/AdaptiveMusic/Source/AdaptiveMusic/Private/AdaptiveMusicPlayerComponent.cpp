@@ -50,7 +50,7 @@ void UAdaptiveMusicPlayerComponent::BeginPlay()
 	{
 		if (UWorld* World = GetWorld())
 		{
-			if (UAdaptiveMusicSubsystem* MusicSubsystem = World->GetSubsystem<UAdaptiveMusicSubsystem>())
+			if (UAdaptiveMusicSubsystem* MusicSubsystem = UAdaptiveMusicSubsystem::Get(World))
 			{
 				MusicSubsystem->RegisterPlayerComponent(this);
 				bRegistered = true;
@@ -65,7 +65,7 @@ void UAdaptiveMusicPlayerComponent::EndPlay(const EEndPlayReason::Type EndPlayRe
 	{
 		if (UWorld* World = GetWorld())
 		{
-			if (UAdaptiveMusicSubsystem* MusicSubsystem = World->GetSubsystem<UAdaptiveMusicSubsystem>())
+			if (UAdaptiveMusicSubsystem* MusicSubsystem = UAdaptiveMusicSubsystem::Get(World))
 			{
 				MusicSubsystem->UnregisterPlayerComponent(this);
 			}
@@ -82,7 +82,7 @@ void UAdaptiveMusicPlayerComponent::NotifyChanged()
 	{
 		if (UWorld* World = GetWorld())
 		{
-			if (UAdaptiveMusicSubsystem* MusicSubsystem = World->GetSubsystem<UAdaptiveMusicSubsystem>())
+			if (UAdaptiveMusicSubsystem* MusicSubsystem = UAdaptiveMusicSubsystem::Get(World))
 			{
 				MusicSubsystem->MarkContextDirty();
 			}

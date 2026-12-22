@@ -27,6 +27,9 @@ public class AdaptiveMusic : ModuleRules
 				"Harmonix",
 				"HarmonixMidi",			// HarmonixMidi/MidiFile.h, HarmonixMidi/BarMap.h
 				"HarmonixMetasound",	// HarmonixMetasound/Components/MusicClockComponent.h
+				"UMG",					// the music HUD widget
+				"Slate",
+				"SlateCore",
 			});
 	}
 }

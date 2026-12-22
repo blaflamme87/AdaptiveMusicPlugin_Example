@@ -270,16 +270,20 @@ bool UAdaptiveMusicEditorLibrary::GenerateSongMetaSound(UAdaptiveMusicSongDefini
 		FString WavePath;
 	};
 	TArray<FStem> Stems;
+	int32 NumMissingWaves = 0;
 	for (int32 LayerIndex = 0; LayerIndex < Song->Layers.Num(); ++LayerIndex)
 	{
 		for (const FAdaptiveMusicLayerVariant& Variant : Song->Layers[LayerIndex].Variants)
 		{
+			// A variant without a wave (a stem not recorded yet) still gets its slot, so stem indices stay
+			// in step with the song; its wave player has no wave and stays silent.
 			if (!Variant.Wave)
 			{
-				OutMessage = FString::Printf(TEXT("%s: layer %d has a variant with no wave."), *SongLabel, LayerIndex);
-				return false;
+				++NumMissingWaves;
+				UE_LOG(LogTemp, Warning, TEXT("%s: layer %d (%s) has a variant with no wave; it will be silent."),
+					*SongLabel, LayerIndex, *Song->Layers[LayerIndex].LayerTag.ToString());
 			}
-			Stems.Add({ LayerIndex, Variant.Wave->GetPathName() });
+			Stems.Add({ LayerIndex, Variant.Wave ? Variant.Wave->GetPathName() : FString() });
 		}
 	}
 	const int32 NumStems = Stems.Num();
@@ -414,7 +418,10 @@ bool UAdaptiveMusicEditorLibrary::GenerateSongMetaSound(UAdaptiveMusicSongDefini
 	for (int32 i = 0; i < NumStems; ++i)
 	{
 		const FStemNodes& N = StemNodes[i];
-		G.SetDefault(N.WavePlayer, TEXT("Wave Asset"), Stems[i].WavePath);
+		if (!Stems[i].WavePath.IsEmpty())
+		{
+			G.SetDefault(N.WavePlayer, TEXT("Wave Asset"), Stems[i].WavePath);
+		}
 		G.SetDefault(N.WavePlayer, TEXT("Loop"), TEXT("true"));
 		G.SetDefault(N.GainGet, TEXT("Index"), FString::FromInt(i));
 		G.SetDefault(N.CutoffGet, TEXT("Index"), FString::FromInt(Stems[i].LayerIndex));
@@ -509,11 +516,20 @@ bool UAdaptiveMusicEditorLibrary::GenerateSongMetaSound(UAdaptiveMusicSongDefini
 		}
 	}
 
-	// Replace the old asset (as the Python script did), build, apply the sound class, save.
-	if (AssetSubsystem->DoesAssetExist(AssetPath) && !AssetSubsystem->DeleteAsset(AssetPath))
+	// Replace the old asset in place: move the loaded old MetaSound out of its package (to the transient package, where
+	// it's garbage collected), then build the new one under the same name and save over the file. Nothing is deleted,
+	// so a source control provider (Git, Perforce) is never asked to remove the file, which can fail half way and leave
+	// the old object blocking the new asset's name.
+	if (AssetSubsystem->DoesAssetExist(AssetPath))
 	{
-		OutMessage = FString::Printf(TEXT("%s: could not delete the old %s (is it open or in use?)."), *SongLabel, *AssetPath);
-		return false;
+		const FString ObjectPath = FString::Printf(TEXT("%s.%s"), *AssetPath, *AssetName);
+		if (UObject* OldMetaSound = LoadObject<UObject>(nullptr, *ObjectPath))
+		{
+			const FName ReplacedName = MakeUniqueObjectName(GetTransientPackage(), OldMetaSound->GetClass(), FName(*(AssetName + TEXT("_Replaced"))));
+			OldMetaSound->Rename(*ReplacedName.ToString(), GetTransientPackage(), REN_DontCreateRedirectors | REN_NonTransactional | REN_DoNotDirty);
+			OldMetaSound->ClearFlags(RF_Public | RF_Standalone);
+			OldMetaSound->MarkAsGarbage();
+		}
 	}
 
 	EMetaSoundBuilderResult BuildResult = EMetaSoundBuilderResult::Failed;
@@ -546,6 +562,10 @@ bool UAdaptiveMusicEditorLibrary::GenerateSongMetaSound(UAdaptiveMusicSongDefini
 	}
 
 	OutMessage = FString::Printf(TEXT("%s: generated %s (%d stems, %d layers)."), *SongLabel, *MetaSound->GetPathName(), NumStems, NumLayers);
+	if (NumMissingWaves > 0)
+	{
+		OutMessage += FString::Printf(TEXT(" %d stem(s) have no wave yet and are silent."), NumMissingWaves);
+	}
 	const int32 StemBudget = UAdaptiveMusicSettings::Get()->StemWarningThreshold;
 	if (NumStems > StemBudget)
 	{

@@ -71,6 +71,14 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Song")
 	float VolumeDb = 0.0f;
 
+	/** Optional one-shot when the music switches TO this song (for example a lead-in hit). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Song|Stingers")
+	FAdaptiveMusicStinger StartStinger;
+
+	/** Optional one-shot when the music leaves this song for a lower-priority song or silence (for example a crash-out ending). Not played when a higher- or equal-priority song interrupts it. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Song|Stingers")
+	FAdaptiveMusicStinger FinishStinger;
+
 	/** Filled by the editor generator (right-click the song > Generate Music MetaSound, or UAdaptiveMusicEditorLibrary::GenerateSongMetaSound). Don't edit by hand. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Generated", AdvancedDisplay)
 	TSoftObjectPtr<USoundBase> GeneratedMetaSound;

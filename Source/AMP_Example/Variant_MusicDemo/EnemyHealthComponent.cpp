@@ -12,6 +12,7 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Engine/World.h"
 #include "PhysicsEngine/PhysicsAsset.h"
+#include "TimerManager.h"
 
 UEnemyHealthComponent::UEnemyHealthComponent()
 {
@@ -26,6 +27,7 @@ void UEnemyHealthComponent::BeginPlay()
 	Health = MaxHealth;
 	if (AActor* Owner = GetOwner())
 	{
+		SpawnTransform = Owner->GetActorTransform();
 		Owner->OnTakeAnyDamage.AddDynamic(this, &UEnemyHealthComponent::HandleTakeAnyDamage);
 	}
 }
@@ -196,10 +198,52 @@ void UEnemyHealthComponent::Die()
 
 	OnDied.Broadcast();
 
+	if (bRespawn)
+	{
+		ScheduleRespawn();
+	}
+
 	if (CorpseLifeSpan > 0.f && GetOwner())
 	{
 		GetOwner()->SetLifeSpan(CorpseLifeSpan);
 	}
+}
+
+void UEnemyHealthComponent::ScheduleRespawn()
+{
+	AActor* Owner = GetOwner();
+	UWorld* World = GetWorld();
+	if (!Owner || !World || !World->IsGameWorld())
+	{
+		return;
+	}
+
+	// Everything the timer needs is copied: the owner is destroyed (CorpseLifeSpan) before it fires.
+	TWeakObjectPtr<UWorld> WeakWorld = World;
+	TWeakObjectPtr<ULevel> WeakLevel = Owner->GetLevel();
+	const TSubclassOf<AActor> EnemyClass = Owner->GetClass();
+	const FTransform Where = SpawnTransform;
+
+	FTimerHandle Handle;
+	World->GetTimerManager().SetTimer(Handle, FTimerDelegate::CreateLambda([WeakWorld, WeakLevel, EnemyClass, Where]()
+	{
+		UWorld* TheWorld = WeakWorld.Get();
+		if (!TheWorld || TheWorld->bIsTearingDown || !EnemyClass)
+		{
+			return;
+		}
+		FActorSpawnParameters Params;
+		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn;
+		Params.OverrideLevel = WeakLevel.Get(); // same level as the original (e.g. inside a Level Instance)
+		AActor* NewEnemy = TheWorld->SpawnActor<AActor>(EnemyClass, Where, Params);
+		if (APawn* NewPawn = Cast<APawn>(NewEnemy))
+		{
+			if (!NewPawn->GetController())
+			{
+				NewPawn->SpawnDefaultController();
+			}
+		}
+	}), FMath::Max(0.01f, RespawnDelay), false);
 }
 
 bool UEnemyHealthComponent::StartRagdoll(ACharacter* Character, const FVector& InheritedVelocity)

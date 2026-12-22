@@ -11,3 +11,9 @@ UAdaptiveMusicSettings::UAdaptiveMusicSettings()
 {
 	CategoryName = TEXT("Plugins");
 }
+
+int32 UAdaptiveMusicSettings::GetStatePriority(const FGameplayTag& State) const
+{
+	const int32* Found = State.IsValid() ? MusicStates.Find(State) : nullptr;
+	return Found ? *Found : 0;
+}

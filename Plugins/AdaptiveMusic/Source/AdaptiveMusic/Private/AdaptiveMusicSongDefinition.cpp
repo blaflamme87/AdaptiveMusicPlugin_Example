@@ -7,9 +7,35 @@
 #include "HarmonixMidi/MidiFile.h"
 #include "Misc/DataValidation.h"
 #include "Misc/SecureHash.h"
+#include "Sound/SoundBase.h"
 #include "Sound/SoundWave.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AdaptiveMusicSongDefinition)
+
+float FAdaptiveMusicStinger::GetLengthSeconds() const
+{
+	if (TempoMap)
+	{
+		if (const FSongMaps* Maps = TempoMap->GetSongMaps())
+		{
+			const float LengthMs = Maps->GetSongLengthMs();
+			if (LengthMs > 0.0f)
+			{
+				return LengthMs / 1000.0f;
+			}
+		}
+	}
+	if (Sound)
+	{
+		const float Duration = Sound->GetDuration();
+		// Looping or procedural sounds report a huge duration: treat as unknown.
+		if (Duration > 0.0f && Duration < 600.0f)
+		{
+			return Duration;
+		}
+	}
+	return 0.0f;
+}
 
 #define LOCTEXT_NAMESPACE "AdaptiveMusic"
 
@@ -160,7 +186,7 @@ EDataValidationResult UAdaptiveMusicSongDefinition::IsDataValid(FDataValidationC
 			// Stems must match in duration and sample rate.
 			if (!Variant.Wave)
 			{
-				Error(FString::Printf(TEXT("Layer %s variant %s has no Wave."), *Layer.LayerTag.ToString(), *Variant.VariantTag.ToString()));
+				Warning(FString::Printf(TEXT("Layer %s variant %s has no Wave yet; it plays silence."), *Layer.LayerTag.ToString(), *Variant.VariantTag.ToString()));
 			}
 			else if (!ReferenceWave)
 			{

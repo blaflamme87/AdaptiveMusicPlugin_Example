@@ -149,6 +149,30 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Minotaur|AI|Music", meta = (ClampMin = 0.05, Units = "s"))
 	float DistanceUpdateInterval = 0.25f;
 
+	// --- State tags (GAS) ----------------------------------------------------------------------------
+	// While fighting a player, the controller puts state tags on the pawn's ability system component (add one
+	// in the Blueprint): HuntingFocusTag while attacking, SearchingFocusTag after losing them, EnragedTag at
+	// or below EnragedHealthFraction. It knows nothing about music: a Music component on the pawn
+	// (Activation = While Owner Has Tags, modes with Owner Tags) turns those tags into music.
+
+	/** Set the state tags on the pawn's ability system component. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Minotaur|AI|State Tags")
+	bool bSetStateTags = true;
+
+	/** State tag while fighting at or below EnragedHealthFraction of its health (added on top of Hunting or Searching). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Minotaur|AI|State Tags")
+	FGameplayTag EnragedTag;
+
+	/** Health fraction at or below which EnragedTag is set. 0 = never. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Minotaur|AI|State Tags", meta = (ClampMin = "0", ClampMax = "1"))
+	float EnragedHealthFraction = 0.5f;
+
+	/** Writes the state tags from the fight state and health. */
+	void UpdateStateTags();
+
+	/** Removes every state tag. */
+	void ClearStateTags();
+
 	/** Finds the focus component on the possessed pawn (null if music isn't set up on it). */
 	UAdaptiveMusicFocusComponent* GetMusicFocus() const;
 
@@ -171,4 +195,7 @@ private:
 	TWeakObjectPtr<APlayerState> MusicEngagedPlayer;
 
 	FTimerHandle MusicDistanceTimer;
+
+	/** True from the moment it attacks a player until it gives up (drives the state tags). */
+	bool bFightingPlayer = false;
 };
