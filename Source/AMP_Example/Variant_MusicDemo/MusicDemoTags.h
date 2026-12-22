@@ -24,7 +24,7 @@ namespace MusicDemoTags
 	AMP_EXAMPLE_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Player_State_Dead);
 
 	/** Minotaur state tags (set on its ability system by the AI controller; its Music component's modes follow them). */
-	AMP_EXAMPLE_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Enemy_Minotaur_Hunting);
+	AMP_EXAMPLE_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Enemy_Hunting);
 	AMP_EXAMPLE_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Enemy_Minotaur_Searching);
 	AMP_EXAMPLE_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Enemy_Minotaur_Enraged);
 

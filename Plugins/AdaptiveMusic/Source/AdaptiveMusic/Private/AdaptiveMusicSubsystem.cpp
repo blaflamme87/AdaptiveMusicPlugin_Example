@@ -478,7 +478,7 @@ void UAdaptiveMusicSubsystem::SelectSong(double Now)
 			Candidate.Priority = Focus->Priority;
 			Candidate.Order = FocusEngagedSince.FindRef(ActiveFocus);
 			Candidate.Transition = Focus->Transition;
-			Candidate.Reason = FString::Printf(TEXT("focus %s"), *GetNameSafe(Focus->GetOwner()));
+			Candidate.Reason = FString::Printf(TEXT("focus %s"), *DisplayName(Focus->GetOwner()));
 			Consider(MoveTemp(Candidate));
 		}
 	}
@@ -535,8 +535,8 @@ void UAdaptiveMusicSubsystem::SelectSong(double Now)
 			Candidate.Priority = Component->GetSongPriority();
 			Candidate.Order = Component->GetActiveSince();
 			Candidate.Transition = Component->GetSongTransition();
-			Candidate.Reason = FString::Printf(TEXT("%s on %s (%s)"), *GetNameSafe(Component), *GetNameSafe(Component->GetOwner()),
-				Component->State.IsValid() ? *Component->State.ToString() : TEXT("no state"));
+			Candidate.Reason = FString::Printf(TEXT("%s (%s)"), *DescribeComponentCause(*Component),
+				Component->State.IsValid() ? *LayerName(Component->State) : TEXT("no state"));
 			Consider(MoveTemp(Candidate));
 		}
 	}
@@ -579,7 +579,6 @@ void UAdaptiveMusicSubsystem::SelectSong(double Now)
 	}
 
 	const bool bSongChanged = (NewDesired.Song != DesiredSong.Song);
-	const UAdaptiveMusicSongDefinition* PreviousSong = DesiredSong.Song;
 	DesiredSong = NewDesired;
 
 	if (bSongChanged)
@@ -589,13 +588,12 @@ void UAdaptiveMusicSubsystem::SelectSong(double Now)
 		UE_LOG(LogAdaptiveMusic, Log, TEXT("Desired song -> %s (%s)"), *GetNameSafe(DesiredSong.Song), *DesiredSong.Reason);
 		if (DesiredSong.Song)
 		{
-			AddMusicEvent(EAdaptiveMusicEventKind::Song, FString::Printf(TEXT("Song -> %s  (%s, priority %d%s)"),
-				*DisplayName(DesiredSong.Song), *DesiredSong.Reason, DesiredSong.Priority,
-				PreviousSong ? *FString::Printf(TEXT("; was %s"), *DisplayName(PreviousSong)) : TEXT("")));
+			AddMusicEvent(EAdaptiveMusicEventKind::Song, FString::Printf(TEXT("%s plays because %s, priority %d"),
+				*DisplayName(DesiredSong.Song), *DesiredSong.Reason, DesiredSong.Priority));
 		}
 		else
 		{
-			AddMusicEvent(EAdaptiveMusicEventKind::Song, TEXT("Song -> none  (nothing asks for music)"));
+			AddMusicEvent(EAdaptiveMusicEventKind::Song, TEXT("Music stops because nothing asks for a song"));
 		}
 		OnDesiredSongChanged.Broadcast(DesiredSong);
 	}
@@ -711,6 +709,7 @@ void UAdaptiveMusicSubsystem::Tick(float DeltaTime)
 	}
 
 	RefreshPlayerValues();
+	TrackCauses();
 	SelectSong(Now);
 	UpdateMix(Now);
 	TrackChanges();

@@ -386,12 +386,25 @@ private:
 	void UpdateMix(double Now);
 	void DrawDebug() const;
 
-	/** Compares this tick's state with the last one and logs what changed (layers, effects, tags, Music components). */
+	/** Logs the causes that changed since last tick (player tags some rule reads, Music components). Runs before SelectSong. */
+	void TrackCauses();
+	/** Logs what the music did since last tick (layers on/off, muffle, volume). Runs after UpdateMix. */
 	void TrackChanges();
+	/** True if some rule (global, song rules, the wanted song's layer rules) reads this player tag. */
+	bool IsTagUsedByRules(const FGameplayTag& Tag) const;
 	/** Shows or hides the music HUD widget (Project Settings > Adaptive Music > Show Music HUD, or AdaptiveMusic.HUD). */
 	void UpdateHUD(UWorld* World);
-	/** Why each layer of the desired song is on: rule names and Music component owners. */
-	FString DescribeLayerCause(int32 LayerIndex) const;
+	/**
+	 * Why a layer of the desired song is on, e.g. "Player.Weapon.Pistol (rule "Armed")" or "FireSpider_1 has
+	 * Enemy.Hunting". bEnded gives the wording for when that cause goes away ("... lost ...").
+	 */
+	FString DescribeLayerCause(int32 LayerIndex, bool bEnded = false) const;
+	/** "Owner has Tag" (the owner tags that turned the component or its mode on), or "Owner asks for it". */
+	FString DescribeComponentCause(const UAdaptiveMusicComponent& Component, bool bEnded = false) const;
+	/** "Player.Weapon.Pistol (rule "Armed")": the player tags the layer rule matched, or just the rule. */
+	FString DescribeRuleCause(const FString& RuleName, bool bEnded = false) const;
+	/** Name of the stem a layer plays now (its current variant's wave), else the layer tag's last part. */
+	FString StemName(int32 LayerIndex) const;
 
 	// ---- Playback (AdaptiveMusicSubsystem_Playback.cpp) ----
 	/** Boundaries the music clock crossed since the previous tick. */
@@ -420,8 +433,9 @@ private:
 	/** Runs a switch that waits for stingers: plays the start stinger on time, then starts the song. */
 	void UpdateDelayedStart(double Now);
 	/** Plays a stinger one-shot on the music sound class (persists across level changes). */
-	void PlayStinger(const FAdaptiveMusicStinger& Stinger);
-	void PlayMusicOneShot(USoundBase* Sound, float VolumeDb);
+	/** Why is logged as "<sound> played because <Why>". */
+	void PlayStinger(const FAdaptiveMusicStinger& Stinger, const FString& Why);
+	void PlayMusicOneShot(USoundBase* Sound, float VolumeDb, const FString& Why);
 
 	FBoundaries UpdateClock(FAdaptiveMusicPlayer& Player);
 	void UpdateStartSequence(FAdaptiveMusicPlayer& Player, double Now);
@@ -489,6 +503,8 @@ private:
 	TWeakObjectPtr<const UAdaptiveMusicSongDefinition> TrackedMixSong;
 	TArray<bool> TrackedLayerOn;
 	TArray<FString> TrackedLayerCause;
+	/** The same causes, worded for when they go away (used for the "removed because" line). */
+	TArray<FString> TrackedLayerEndCause;
 	float TrackedCutoffHz = 20000.0f;
 	float TrackedGainDb = 0.0f;
 	FGameplayTagContainer TrackedPlayerTags;

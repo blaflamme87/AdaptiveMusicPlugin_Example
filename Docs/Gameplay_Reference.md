@@ -191,6 +191,8 @@ A C++ component (`Source/AMP_Example/Variant_MusicDemo/EnemyHealthComponent`) th
   - **Physics assets:** the minotaur uses `SK_CosmicMinotaur_PhysicsAsset` (28 bodies); the spider uses the new auto-generated `PA_FireSpider` (19 bodies) in `/Game/Characters/FireSpider/Mesh`.
   - Without a physics asset (or with ragdoll off), the `DeathAnimation` plays instead, as before.
   - The corpse is removed after 8 s (`CorpseLifeSpan`).
+  - **Respawn** (`bRespawn`, on by default; `RespawnDelay` 30 s from death): a fresh copy of the enemy (same class, class defaults) spawns where it started, in the same level, with a new AI controller. Pickups already respawn on their own: health 20 s, weapons 4 s.
+  - Ammo is effectively infinite: the template weapons refill the magazine as soon as it's empty (no reserve ammo, no reload).
 - **Guard:** `SetGuarding(bool)` turns on frontal blocking. While it's on, hits whose source is within `GuardHalfAngle` (65°) of the facing take `GuardDamageMultiplier` (0.2) of their damage and a `GuardHitReactScale` (0.3) knock-back. `OnBlocked(DamageTaken, HitFrom)` fires for each blocked hit. `GetLastDamageTime()` feeds the minotaur's `UnderFire` key.
 - **Events:** `OnDamaged(Health, MaxHealth)` and `OnDied`, for Blueprint or music hooks later.
 

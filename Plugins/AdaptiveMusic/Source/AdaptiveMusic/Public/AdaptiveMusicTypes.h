@@ -315,6 +315,7 @@ enum class EAdaptiveMusicEventKind : uint8
 	TagRemoved,
 	/** A Music component turned on or off, or changed mode. */
 	Request,
+	/** Detail, e.g. where a song started (from the top / resumed at bar N) or a stinger wait. */
 	Info
 };
 

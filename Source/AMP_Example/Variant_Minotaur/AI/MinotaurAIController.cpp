@@ -52,7 +52,7 @@ AMinotaurAIController::AMinotaurAIController()
 
 	SetPerceptionComponent(*MinotaurPerception);
 
-	HuntingFocusTag = MusicDemoTags::Enemy_Minotaur_Hunting;
+	HuntingFocusTag = MusicDemoTags::Enemy_Hunting;
 	SearchingFocusTag = MusicDemoTags::Enemy_Minotaur_Searching;
 	EnragedTag = MusicDemoTags::Enemy_Minotaur_Enraged;
 	DistanceValueTag = MusicDemoTags::Music_Value_EnemyDistance;

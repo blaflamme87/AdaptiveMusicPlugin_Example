@@ -42,7 +42,7 @@ Both characters produce exactly these. The music assets only know about tags and
 | `Player.State.Hurt` | Health ≤ 50% and alive | Player |
 | `Player.State.Dead` | Dead, waiting to respawn | Player |
 | `Music.Value.HealthPct` | Health 0–1 | Player |
-| `Enemy.Minotaur.Hunting` / `.Searching` | Focus state | Enemy (focus) |
+| `Enemy.Hunting` / `Enemy.Minotaur.Searching` | Focus state | Enemy (focus) |
 | `Music.Value.EnemyDistance` | cm from the enemy to its engaged player | Enemy (focus) |
 
 The C++ tags are in `MusicDemoTags.h/.cpp`. The song tags are in `Config/Tags/MusicDemo.ini`. Weapon tags are a map on each character Blueprint (`WeaponMusicTags`); the lookup walks up the class chain, so child weapon Blueprints inherit their parent's tag.

@@ -6,6 +6,7 @@
 #include "AdaptiveMusicSubsystem.h"
 
 #include "AdaptiveMusicComponent.h"
+#include "AdaptiveMusicDirectorConfig.h"
 #include "AdaptiveMusicHUDWidget.h"
 #include "AdaptiveMusicSettings.h"
 #include "AdaptiveMusicSongDefinition.h"
@@ -14,6 +15,7 @@
 #include "GameFramework/Actor.h"
 #include "GameFramework/PlayerController.h"
 #include "HAL/IConsoleManager.h"
+#include "Sound/SoundWave.h"
 
 static TAutoConsoleVariable<int32> CVarAdaptiveMusicHUD(
 	TEXT("AdaptiveMusic.HUD"),
@@ -164,7 +166,92 @@ void UAdaptiveMusicSubsystem::BroadcastStatusIfChanged()
 	}
 }
 
-FString UAdaptiveMusicSubsystem::DescribeLayerCause(int32 LayerIndex) const
+FString UAdaptiveMusicSubsystem::StemName(int32 LayerIndex) const
+{
+	const UAdaptiveMusicSongDefinition* Song = DesiredSong.Song;
+	if (!Song || !Song->Layers.IsValidIndex(LayerIndex))
+	{
+		return FString();
+	}
+	const FAdaptiveMusicLayer& Layer = Song->Layers[LayerIndex];
+	const int32 Variant = MixState.Layers.IsValidIndex(LayerIndex) ? MixState.Layers[LayerIndex].VariantIndex : 0;
+	if (Layer.Variants.IsValidIndex(Variant) && Layer.Variants[Variant].Wave)
+	{
+		return Layer.Variants[Variant].Wave->GetName();
+	}
+	return LayerName(Layer.LayerTag);
+}
+
+FString UAdaptiveMusicSubsystem::DescribeComponentCause(const UAdaptiveMusicComponent& Component, bool bEnded) const
+{
+	const FString Who = DisplayName(Component.GetOwner());
+	const FAdaptiveMusicMode* Mode = Component.GetActiveMode();
+
+	// The owner tags that switched it on: the mode's first (most specific), then the activation tags.
+	TArray<FString> TagNames;
+	auto AddMatches = [&Component, &TagNames](const FGameplayTagContainer& Wanted)
+	{
+		if (Wanted.IsEmpty())
+		{
+			return;
+		}
+		for (const FGameplayTag& Tag : Component.GetOwnerTags().Filter(Wanted))
+		{
+			TagNames.AddUnique(Tag.ToString());
+		}
+	};
+	if (Mode)
+	{
+		AddMatches(Mode->OwnerTags);
+	}
+	if (Component.Activation == EAdaptiveMusicActivation::WhileOwnerHasTags)
+	{
+		AddMatches(Component.ActivationTags);
+	}
+
+	if (TagNames.IsEmpty())
+	{
+		const FString ModeText = Mode ? FString::Printf(TEXT(" [%s]"), *Mode->Name.ToString()) : FString();
+		return bEnded ? FString::Printf(TEXT("%s%s stopped asking"), *Who, *ModeText) : FString::Printf(TEXT("%s%s asks for it"), *Who, *ModeText);
+	}
+	const FString Tags = FString::Join(TagNames, TEXT(" + "));
+	return bEnded ? FString::Printf(TEXT("%s lost %s"), *Who, *Tags) : FString::Printf(TEXT("%s has %s"), *Who, *Tags);
+}
+
+FString UAdaptiveMusicSubsystem::DescribeRuleCause(const FString& RuleName, bool bEnded) const
+{
+	const FAdaptiveMusicLayerRule* Rule = nullptr;
+	if (const UAdaptiveMusicSongDefinition* Song = DesiredSong.Song)
+	{
+		Rule = Song->LayerRules.FindByPredicate([&RuleName](const FAdaptiveMusicLayerRule& R) { return R.DebugName == RuleName; });
+	}
+	if (!Rule && DirectorConfig)
+	{
+		Rule = DirectorConfig->GlobalLayerRules.FindByPredicate([&RuleName](const FAdaptiveMusicLayerRule& R) { return R.DebugName == RuleName; });
+	}
+
+	// The player tags the rule's query matched (a rule on Player.Weapon matches Player.Weapon.Launcher).
+	TArray<FString> TagNames;
+	if (Rule)
+	{
+		TArray<FGameplayTag> QueryTags;
+		Rule->TagQuery.GetGameplayTagArray(QueryTags);
+		const FGameplayTagContainer Read = FGameplayTagContainer::CreateFromArray(QueryTags);
+		for (const FGameplayTag& Tag : Context.Player.Tags.Filter(Read))
+		{
+			TagNames.Add(Tag.ToString());
+		}
+	}
+
+	if (TagNames.IsEmpty())
+	{
+		return bEnded ? FString::Printf(TEXT("rule \"%s\" stopped applying"), *RuleName) : FString::Printf(TEXT("rule \"%s\""), *RuleName);
+	}
+	const FString Tags = FString::Join(TagNames, TEXT(" + "));
+	return bEnded ? FString::Printf(TEXT("%s was removed (rule \"%s\")"), *Tags, *RuleName) : FString::Printf(TEXT("%s (rule \"%s\")"), *Tags, *RuleName);
+}
+
+FString UAdaptiveMusicSubsystem::DescribeLayerCause(int32 LayerIndex, bool bEnded) const
 {
 	const UAdaptiveMusicSongDefinition* Song = DesiredSong.Song;
 	if (!Song || !MixState.Layers.IsValidIndex(LayerIndex) || !Song->Layers.IsValidIndex(LayerIndex))
@@ -175,7 +262,7 @@ FString UAdaptiveMusicSubsystem::DescribeLayerCause(int32 LayerIndex) const
 	TArray<FString> Causes;
 	for (const FString& RuleName : MixState.Layers[LayerIndex].TouchedByRules)
 	{
-		Causes.Add(FString::Printf(TEXT("rule \"%s\""), *RuleName));
+		Causes.Add(DescribeRuleCause(RuleName, bEnded));
 	}
 	const FGameplayTag LayerTag = Song->Layers[LayerIndex].LayerTag;
 	for (const TWeakObjectPtr<UAdaptiveMusicComponent>& Weak : MusicComponents)
@@ -183,100 +270,44 @@ FString UAdaptiveMusicSubsystem::DescribeLayerCause(int32 LayerIndex) const
 		const UAdaptiveMusicComponent* Component = Weak.Get();
 		if (Component && Component->IsMusicActive() && Component->GetActiveLayers().HasTagExact(LayerTag))
 		{
-			FString Who = DisplayName(Component->GetOwner());
-			if (!Component->GetMusicMode().IsNone())
-			{
-				Who += FString::Printf(TEXT(" [%s]"), *Component->GetMusicMode().ToString());
-			}
-			Causes.Add(Who);
+			Causes.Add(DescribeComponentCause(*Component, bEnded));
 		}
 	}
 	if (Causes.IsEmpty() && Song->Layers[LayerIndex].bStartEnabled)
 	{
-		Causes.Add(TEXT("on by default"));
+		Causes.Add(TEXT("it is on by default"));
 	}
-	return FString::Join(Causes, TEXT(", "));
+	return FString::Join(Causes, TEXT(" and "));
 }
 
-void UAdaptiveMusicSubsystem::TrackChanges()
+bool UAdaptiveMusicSubsystem::IsTagUsedByRules(const FGameplayTag& Tag) const
 {
-	using namespace AdaptiveMusicEvents;
-
-	const UAdaptiveMusicSongDefinition* Song = DesiredSong.Song;
-
-	// Layers and effects of the wanted song. A new song only takes a snapshot (its song event says enough).
-	const int32 NumLayers = (Song && MixState.Layers.Num() == Song->Layers.Num()) ? Song->Layers.Num() : 0;
-	float CutoffHz = 20000.0f;
-	float GainDb = -1000.0f;
-	for (int32 i = 0; i < NumLayers; ++i)
+	FGameplayTagContainer Read;
+	auto Collect = [&Read](const FGameplayTagQuery& Query)
 	{
-		const FAdaptiveMusicLayerMixState& Layer = MixState.Layers[i];
-		if (Layer.bEnabled)
+		TArray<FGameplayTag> QueryTags;
+		Query.GetGameplayTagArray(QueryTags);
+		for (const FGameplayTag& QueryTag : QueryTags)
 		{
-			CutoffHz = FMath::Min(CutoffHz, Layer.CutoffHz);
-			GainDb = FMath::Max(GainDb, Layer.GainDb);
+			Read.AddTag(QueryTag);
 		}
-	}
-	if (GainDb < -999.0f)
+	};
+	if (DirectorConfig)
 	{
-		GainDb = 0.0f;
+		for (const FAdaptiveMusicLayerRule& Rule : DirectorConfig->GlobalLayerRules) { Collect(Rule.TagQuery); }
+		for (const FAdaptiveMusicSongRule& Rule : DirectorConfig->SongRules) { Collect(Rule.TagQuery); }
 	}
-
-	if (TrackedMixSong.Get() != Song || TrackedLayerOn.Num() != NumLayers)
+	if (const UAdaptiveMusicSongDefinition* Song = DesiredSong.Song)
 	{
-		TrackedMixSong = Song;
-		TrackedLayerOn.SetNum(NumLayers);
-		TrackedLayerCause.SetNum(NumLayers);
-		for (int32 i = 0; i < NumLayers; ++i)
-		{
-			TrackedLayerOn[i] = MixState.Layers[i].bEnabled;
-			TrackedLayerCause[i] = DescribeLayerCause(i);
-		}
-		TrackedCutoffHz = CutoffHz;
-		TrackedGainDb = GainDb;
+		for (const FAdaptiveMusicLayerRule& Rule : Song->LayerRules) { Collect(Rule.TagQuery); }
 	}
-	else
-	{
-		for (int32 i = 0; i < NumLayers; ++i)
-		{
-			const bool bOn = MixState.Layers[i].bEnabled;
-			const FString Cause = DescribeLayerCause(i);
-			if (bOn != TrackedLayerOn[i])
-			{
-				const FString Name = LayerName(Song->Layers[i].LayerTag);
-				if (bOn)
-				{
-					AddMusicEvent(EAdaptiveMusicEventKind::LayerOn, FString::Printf(TEXT("+ %s  (%s)"), *Name, Cause.IsEmpty() ? TEXT("?") : *Cause));
-				}
-				else
-				{
-					AddMusicEvent(EAdaptiveMusicEventKind::LayerOff, FString::Printf(TEXT("- %s  (%s stopped asking)"), *Name,
-						TrackedLayerCause[i].IsEmpty() ? TEXT("nothing") : *TrackedLayerCause[i]));
-				}
-				TrackedLayerOn[i] = bOn;
-			}
-			if (bOn)
-			{
-				TrackedLayerCause[i] = Cause;
-			}
-		}
+	// A rule on Player.Weapon also reads Player.Weapon.Pistol.
+	return Tag.MatchesAny(Read);
+}
 
-		const bool bWasMuffled = TrackedCutoffHz < OpenCutoffHz;
-		const bool bMuffled = CutoffHz < OpenCutoffHz;
-		if (bMuffled != bWasMuffled || (bMuffled && !FMath::IsNearlyEqual(CutoffHz, TrackedCutoffHz, 1.0f)))
-		{
-			AddMusicEvent(EAdaptiveMusicEventKind::Effect, bMuffled
-				? FString::Printf(TEXT("Muffled to %.0f Hz"), CutoffHz)
-				: FString(TEXT("Muffle off")));
-		}
-		if (!FMath::IsNearlyEqual(GainDb, TrackedGainDb, 0.1f))
-		{
-			AddMusicEvent(EAdaptiveMusicEventKind::Effect, FString::Printf(TEXT("Volume %+.1f dB"), GainDb));
-		}
-		TrackedCutoffHz = CutoffHz;
-		TrackedGainDb = GainDb;
-	}
-
+void UAdaptiveMusicSubsystem::TrackCauses()
+{
+	// Logged before the song is picked, so the log reads cause first, then what the music did.
 	// Player music tags (push components, context sources such as GAS, console tags).
 	const FGameplayTagContainer& PlayerTags = Context.Player.Tags;
 	if (bTrackedPlayerTags)
@@ -285,14 +316,14 @@ void UAdaptiveMusicSubsystem::TrackChanges()
 		{
 			if (!TrackedPlayerTags.HasTagExact(Tag))
 			{
-				AddMusicEvent(EAdaptiveMusicEventKind::TagAdded, FString::Printf(TEXT("+ tag %s"), *Tag.ToString()));
+				if (IsTagUsedByRules(Tag)) AddMusicEvent(EAdaptiveMusicEventKind::TagAdded, FString::Printf(TEXT("+ tag %s"), *Tag.ToString()));
 			}
 		}
 		for (const FGameplayTag& Tag : TrackedPlayerTags)
 		{
 			if (!PlayerTags.HasTagExact(Tag))
 			{
-				AddMusicEvent(EAdaptiveMusicEventKind::TagRemoved, FString::Printf(TEXT("- tag %s"), *Tag.ToString()));
+				if (IsTagUsedByRules(Tag)) AddMusicEvent(EAdaptiveMusicEventKind::TagRemoved, FString::Printf(TEXT("- tag %s"), *Tag.ToString()));
 			}
 		}
 	}
@@ -358,6 +389,94 @@ void UAdaptiveMusicSubsystem::TrackChanges()
 			It.RemoveCurrent();
 		}
 	}
+
+}
+
+void UAdaptiveMusicSubsystem::TrackChanges()
+{
+	using namespace AdaptiveMusicEvents;
+
+	const UAdaptiveMusicSongDefinition* Song = DesiredSong.Song;
+
+	// Layers and effects of the wanted song. A new song only takes a snapshot (its song event says enough).
+	const int32 NumLayers = (Song && MixState.Layers.Num() == Song->Layers.Num()) ? Song->Layers.Num() : 0;
+	float CutoffHz = 20000.0f;
+	float GainDb = -1000.0f;
+	for (int32 i = 0; i < NumLayers; ++i)
+	{
+		const FAdaptiveMusicLayerMixState& Layer = MixState.Layers[i];
+		if (Layer.bEnabled)
+		{
+			CutoffHz = FMath::Min(CutoffHz, Layer.CutoffHz);
+			GainDb = FMath::Max(GainDb, Layer.GainDb);
+		}
+	}
+	if (GainDb < -999.0f)
+	{
+		GainDb = 0.0f;
+	}
+
+	if (TrackedMixSong.Get() != Song || TrackedLayerOn.Num() != NumLayers)
+	{
+		TrackedMixSong = Song;
+		TrackedLayerOn.SetNum(NumLayers);
+		TrackedLayerCause.SetNum(NumLayers);
+		TrackedLayerEndCause.SetNum(NumLayers);
+		for (int32 i = 0; i < NumLayers; ++i)
+		{
+			TrackedLayerOn[i] = MixState.Layers[i].bEnabled;
+			TrackedLayerCause[i] = DescribeLayerCause(i);
+			TrackedLayerEndCause[i] = DescribeLayerCause(i, /*bEnded*/ true);
+		}
+		TrackedCutoffHz = CutoffHz;
+		TrackedGainDb = GainDb;
+	}
+	else
+	{
+		for (int32 i = 0; i < NumLayers; ++i)
+		{
+			const bool bOn = MixState.Layers[i].bEnabled;
+			const FString Cause = DescribeLayerCause(i);
+			if (bOn != TrackedLayerOn[i])
+			{
+				const FString Name = StemName(i);
+				if (bOn)
+				{
+					AddMusicEvent(EAdaptiveMusicEventKind::LayerOn, FString::Printf(TEXT("%s added because %s"), *Name,
+						Cause.IsEmpty() ? TEXT("something asked for it") : *Cause));
+				}
+				else
+				{
+					// A rule that switches the layer off is the reason; otherwise whatever had it on went away.
+					const FString OffCause = !Cause.IsEmpty() ? Cause
+						: (!TrackedLayerEndCause[i].IsEmpty() ? TrackedLayerEndCause[i] : FString(TEXT("nothing asks for it")));
+					AddMusicEvent(EAdaptiveMusicEventKind::LayerOff, FString::Printf(TEXT("%s removed because %s"), *Name, *OffCause));
+				}
+				TrackedLayerOn[i] = bOn;
+			}
+			if (bOn)
+			{
+				TrackedLayerCause[i] = Cause;
+				TrackedLayerEndCause[i] = DescribeLayerCause(i, /*bEnded*/ true);
+			}
+		}
+
+		const bool bWasMuffled = TrackedCutoffHz < OpenCutoffHz;
+		const bool bMuffled = CutoffHz < OpenCutoffHz;
+		if (bMuffled != bWasMuffled || (bMuffled && !FMath::IsNearlyEqual(CutoffHz, TrackedCutoffHz, 1.0f)))
+		{
+			AddMusicEvent(EAdaptiveMusicEventKind::Effect, bMuffled
+				? FString::Printf(TEXT("Muffled to %.0f Hz"), CutoffHz)
+				: FString(TEXT("Muffle off")));
+		}
+		if (!FMath::IsNearlyEqual(GainDb, TrackedGainDb, 0.1f))
+		{
+			AddMusicEvent(EAdaptiveMusicEventKind::Effect, FString::Printf(TEXT("Volume %+.1f dB"), GainDb));
+		}
+		TrackedCutoffHz = CutoffHz;
+		TrackedGainDb = GainDb;
+	}
+
 }
 
 void UAdaptiveMusicSubsystem::UpdateHUD(UWorld* World)

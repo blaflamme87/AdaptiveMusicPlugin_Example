@@ -8,20 +8,18 @@
 
 #include "AdaptiveMusicHUDWidget.generated.h"
 
-class UAdaptiveMusicSongDefinition;
-class UHorizontalBox;
+class UBorder;
 class UTextBlock;
-class UVerticalBox;
 
 /**
- * Corner read-out of the adaptive music, built in code (no Widget Blueprint needed). Shows what plays and why, the
- * song's layers (on, off, muffled), every Music component asking for music, the player's music tags, and the latest
- * lines of the music log (song changes, stingers, layers on/off and who asked, effects, tags added/removed).
+ * Small corner feed of what the music just did and why, built in code (no Widget Blueprint needed). Each line is one
+ * change (song switch, stinger, layer on/off, effect) with its reason. The newest line goes on top, a few lines at most,
+ * and each line disappears after a few seconds.
  *
  * Turn it on in Project Settings > Adaptive Music > Show Music HUD, or with the console: AdaptiveMusic.HUD 1.
  *
- * It only listens to the subsystem's OnMusicStatusChanged and OnMusicEvent delegates (no polling), so it doubles as an
- * example of how any widget or gameplay code can follow the music.
+ * It only listens to the subsystem's OnMusicEvent delegate (no polling), so it doubles as an example of how any widget
+ * or gameplay code can follow the music. GetMusicStatus / OnMusicStatusChanged give the full picture if you need more.
  */
 UCLASS()
 class ADAPTIVEMUSIC_API UAdaptiveMusicHUDWidget : public UUserWidget
@@ -29,24 +27,29 @@ class ADAPTIVEMUSIC_API UAdaptiveMusicHUDWidget : public UUserWidget
 	GENERATED_BODY()
 
 public:
-	/** Width of the panel (pixels at 1080p DPI scale). */
+	/** Widest the panel gets (pixels at 1080p DPI scale); longer lines wrap. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Music HUD")
-	float PanelWidth = 430.0f;
+	float MaxPanelWidth = 640.0f;
 
 	/** Gap to the screen edges. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Music HUD")
 	FVector2D Margin = FVector2D(16.0f, 16.0f);
 
-	/** How many log lines are shown (newest first). */
+	/** Most lines on screen at once. The newest is on top; older ones are pushed off the bottom. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Music HUD", meta = (ClampMin = "1", ClampMax = "20"))
-	int32 NumLogLines = 9;
+	int32 MaxLines = 5;
 
-	/** Log lines fade out over this many seconds. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Music HUD", meta = (ClampMin = "1.0"))
-	float LogLineLifetime = 20.0f;
+	/** How long a line stays (it fades out during the last second). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Music HUD", meta = (ClampMin = "0.5"))
+	float LineLifetime = 5.0f;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Music HUD", meta = (ClampMin = "6", ClampMax = "24"))
-	int32 FontSize = 9;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Music HUD", meta = (ClampMin = "8", ClampMax = "40"))
+	int32 FontSize = 16;
+
+	/** Also show detail lines: music tags added/removed, Music components turning on/off or changing mode, where a song
+	 *  starts (from the top / resumed at bar N) and stinger waits. Off: only what the music did, with its reason. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Music HUD")
+	bool bShowDetailLines = false;
 
 protected:
 	virtual TSharedRef<SWidget> RebuildWidget() override;
@@ -54,49 +57,24 @@ protected:
 	virtual void NativeDestruct() override;
 	virtual void NativeTick(const FGeometry& MyGeometry, float InDeltaTime) override;
 
-	/** Bound to UAdaptiveMusicSubsystem::OnMusicStatusChanged. */
-	UFUNCTION()
-	void HandleMusicStatus(const FAdaptiveMusicStatus& Status);
-
 	/** Bound to UAdaptiveMusicSubsystem::OnMusicEvent. */
 	UFUNCTION()
 	void HandleMusicEvent(const FAdaptiveMusicEvent& Event);
 
 private:
 	void BuildTree();
-	UTextBlock* MakeText(UVerticalBox* Parent, const FLinearColor& Color, int32 SizeDelta = 0);
-	/** Redraws the log lines (their age and fade). */
-	void RefreshLog();
+	bool ShouldShow(const FAdaptiveMusicEvent& Event) const;
+	/** Drops expired lines and redraws the rest (fade). */
+	void RefreshLines();
 
 	UPROPERTY(Transient)
-	TObjectPtr<UTextBlock> NowText;
+	TObjectPtr<UBorder> Panel;
 
 	UPROPERTY(Transient)
-	TObjectPtr<UTextBlock> WhyText;
+	TArray<TObjectPtr<UTextBlock>> LineTexts;
 
-	UPROPERTY(Transient)
-	TObjectPtr<UHorizontalBox> LayerRow;
-
-	UPROPERTY(Transient)
-	TArray<TObjectPtr<UTextBlock>> LayerTexts;
-
-	UPROPERTY(Transient)
-	TObjectPtr<UTextBlock> RequestsText;
-
-	UPROPERTY(Transient)
-	TObjectPtr<UTextBlock> TagsText;
-
-	UPROPERTY(Transient)
-	TArray<TObjectPtr<UTextBlock>> LogTexts;
-
-	/** Song the layer row was built for. */
-	TWeakObjectPtr<const UAdaptiveMusicSongDefinition> LayerSong;
-
-	/** Log lines received so far (oldest first). */
-	TArray<FAdaptiveMusicEvent> Log;
+	/** Lines on screen, newest first. */
+	TArray<FAdaptiveMusicEvent> Lines;
 
 	TWeakObjectPtr<UAdaptiveMusicSubsystem> BoundSubsystem;
-
-	/** Only the log's ages and fading need a clock: redrawn twice a second. */
-	float LogRefreshAccumulator = 0.0f;
 };

@@ -606,7 +606,7 @@ bool UAdaptiveMusicSubsystem::StartSong(UAdaptiveMusicSongDefinition* Song, cons
 	Player.StageTime = Now;
 
 	UE_LOG(LogAdaptiveMusic, Log, TEXT("Started %s at bar %d (fade in %.2fs)."), *GetNameSafe(Song), Player.StartBar, FadeInTime);
-	AddMusicEvent(EAdaptiveMusicEventKind::Song, Player.StartBar > 1
+	AddMusicEvent(EAdaptiveMusicEventKind::Info, Player.StartBar > 1
 		? FString::Printf(TEXT("Playing %s, resumed at bar %d"), *DisplayName(Song), Player.StartBar)
 		: FString::Printf(TEXT("Playing %s from the top"), *DisplayName(Song)));
 	return true;
@@ -681,12 +681,12 @@ void UAdaptiveMusicSubsystem::StopAllPlayback(double Now)
 	PublishPlaybackDebug();
 }
 
-void UAdaptiveMusicSubsystem::PlayStinger(const FAdaptiveMusicStinger& Stinger)
+void UAdaptiveMusicSubsystem::PlayStinger(const FAdaptiveMusicStinger& Stinger, const FString& Why)
 {
-	PlayMusicOneShot(Stinger.Sound, Stinger.VolumeDb);
+	PlayMusicOneShot(Stinger.Sound, Stinger.VolumeDb, Why);
 }
 
-void UAdaptiveMusicSubsystem::PlayMusicOneShot(USoundBase* Sound, float VolumeDb)
+void UAdaptiveMusicSubsystem::PlayMusicOneShot(USoundBase* Sound, float VolumeDb, const FString& Why)
 {
 	UWorld* World = GetWorld();
 	if (!Sound || !World)
@@ -708,7 +708,7 @@ void UAdaptiveMusicSubsystem::PlayMusicOneShot(USoundBase* Sound, float VolumeDb
 	ActiveStingers.RemoveAll([](const TWeakObjectPtr<UAudioComponent>& Existing) { return !Existing.IsValid(); });
 	ActiveStingers.Add(Component);
 	UE_LOG(LogAdaptiveMusic, Log, TEXT("Stinger %s."), *GetNameSafe(Sound));
-	AddMusicEvent(EAdaptiveMusicEventKind::Stinger, FString::Printf(TEXT("Stinger %s"), *GetNameSafe(Sound)));
+	AddMusicEvent(EAdaptiveMusicEventKind::Stinger, FString::Printf(TEXT("%s played because %s"), *GetNameSafe(Sound), *Why));
 }
 
 void UAdaptiveMusicSubsystem::UpdateDelayedStart(double Now)
@@ -725,7 +725,7 @@ void UAdaptiveMusicSubsystem::UpdateDelayedStart(double Now)
 	if (!DelayedStart.bStartStingerPlayed && Now >= DelayedStart.StartStingerTime)
 	{
 		DelayedStart.bStartStingerPlayed = true;
-		PlayStinger(Song->StartStinger);
+		PlayStinger(Song->StartStinger, FString::Printf(TEXT("%s starts"), *DisplayName(Song)));
 	}
 	if (Now < DelayedStart.StartTime)
 	{
@@ -745,7 +745,7 @@ void UAdaptiveMusicSubsystem::UpdateDelayedStart(double Now)
 		return;
 	}
 	FailedSong.Reset();
-	PlayMusicOneShot(DelayedStart.Transition.Stinger, 0.0f);
+	PlayMusicOneShot(DelayedStart.Transition.Stinger, 0.0f, FString::Printf(TEXT("of the transition to %s"), *DisplayName(Song)));
 
 	UAdaptiveMusicSongDefinition* OldSong = DelayedStart.OldSong.Get();
 	PlayingPriority = DesiredSong.Priority;
@@ -782,7 +782,7 @@ void UAdaptiveMusicSubsystem::UpdateSongSwitch(double Now, const FBoundaries& Cu
 			CurrentPlayer = FAdaptiveMusicPlayer();
 			if (OldSong)
 			{
-				PlayStinger(OldSong->FinishStinger);
+				PlayStinger(OldSong->FinishStinger, FString::Printf(TEXT("%s ends"), *DisplayName(OldSong)));
 			}
 			DemoteToOutgoing(Previous, 1.0f, Now);
 			OnSongChanged.Broadcast(OldSong, nullptr);
@@ -834,7 +834,7 @@ void UAdaptiveMusicSubsystem::UpdateSongSwitch(double Now, const FBoundaries& Cu
 		const FAdaptiveMusicTransition TransitionCopy = Transition;
 		if (Finish)
 		{
-			PlayStinger(*Finish);
+			PlayStinger(*Finish, FString::Printf(TEXT("%s ends"), *DisplayName(OldSong)));
 		}
 		if (CurrentPlayer.IsValid())
 		{
@@ -853,7 +853,7 @@ void UAdaptiveMusicSubsystem::UpdateSongSwitch(double Now, const FBoundaries& Cu
 		DelayedStart.StartTime = Now + SongDelay;
 		DelayedStart.bStartStingerPlayed = (Start == nullptr);
 		UE_LOG(LogAdaptiveMusic, Log, TEXT("%s starts in %.2fs, after its stingers."), *GetNameSafe(Desired), SongDelay);
-		AddMusicEvent(EAdaptiveMusicEventKind::Stinger, FString::Printf(TEXT("%s waits %.2f s for %s"), *DisplayName(Desired), SongDelay,
+		AddMusicEvent(EAdaptiveMusicEventKind::Info, FString::Printf(TEXT("%s waits %.2f s for %s"), *DisplayName(Desired), SongDelay,
 			(Finish && Start) ? TEXT("the finish + start stingers") : (Finish ? TEXT("the finish stinger") : TEXT("its lead-in stinger"))));
 		UpdateDelayedStart(Now);
 		return;
@@ -881,13 +881,13 @@ void UAdaptiveMusicSubsystem::UpdateSongSwitch(double Now, const FBoundaries& Cu
 	// Stingers that don't wait start at the same moment as the new song.
 	if (Finish)
 	{
-		PlayStinger(*Finish);
+		PlayStinger(*Finish, FString::Printf(TEXT("%s ends"), *DisplayName(OldSong)));
 	}
 	if (Start)
 	{
-		PlayStinger(*Start);
+		PlayStinger(*Start, FString::Printf(TEXT("%s starts"), *DisplayName(Desired)));
 	}
-	PlayMusicOneShot(Transition.Stinger, 0.0f);
+	PlayMusicOneShot(Transition.Stinger, 0.0f, FString::Printf(TEXT("of the transition to %s"), *DisplayName(Desired)));
 
 	PendingSwitch = FPendingSwitch();
 	OnSongChanged.Broadcast(OldSong, Desired);
