@@ -1,5 +1,6 @@
 // Music demo, PULL style: a GAS character. It never talks to the music system directly. It puts its state on
-// its AbilitySystemComponent as gameplay tags and attributes, and UMusicContextSource_AbilitySystem reads them.
+// its AbilitySystemComponent as gameplay tags and attributes, and the music system reads the local player's
+// ability system every tick (Music component entries can check its tags and attributes).
 
 #pragma once
 
@@ -14,13 +15,12 @@ class AShooterWeapon;
 class UInputAction;
 struct FInputActionValue;
 class UAbilitySystemComponent;
-class UAdaptiveMusicContextSource;
 class UGameplayEffect;
 class UMusicDemoAttributeSet;
 
 /**
  *  Shooter character whose health lives in GAS (UMusicDemoAttributeSet) and whose music state is loose
- *  gameplay tags on its own ASC. The music context source PULLS from the ASC.
+ *  gameplay tags on its own ASC. The music system PULLS from the ASC.
  *
  *  Compare with AMusicDemoCharacter: there's no tag cleanup on death or respawn here, because the ASC is
  *  on the pawn and dies with it. The next pawn's ASC starts clean.
@@ -50,6 +50,16 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "Input")
 	TObjectPtr<UInputAction> CycleWeaponAction;
 
+	/** Hold to crouch. */
+	UPROPERTY(EditAnywhere, Category = "Input")
+	TObjectPtr<UInputAction> CrouchAction;
+
+	void OnCrouchPressed() { Crouch(); }
+	void OnCrouchReleased() { UnCrouch(); }
+
+	virtual void OnStartCrouch(float HalfHeightAdjust, float ScaledHalfHeightAdjust) override;
+	virtual void OnEndCrouch(float HalfHeightAdjust, float ScaledHalfHeightAdjust) override;
+
 	virtual void SetupPlayerInputComponent(UInputComponent* PlayerInputComponent) override;
 
 	/** Mouse wheel handler: one notch = one slot. */
@@ -62,6 +72,10 @@ protected:
 	/** Tag added while the character is jumping or falling. */
 	UPROPERTY(EditDefaultsOnly, Category = "Music")
 	FGameplayTag AirborneTag;
+
+	/** Tag added while the character is crouched. */
+	UPROPERTY(EditDefaultsOnly, Category = "Music")
+	FGameplayTag CrouchTag;
 
 	/** Tag added while health is at or below HurtThreshold (and the character is alive). */
 	UPROPERTY(EditDefaultsOnly, Category = "Music")
@@ -79,15 +93,9 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Music")
 	TSubclassOf<UGameplayEffect> DamageEffectClass;
 
-	/** Context source created and registered while this pawn is locally controlled. */
-	UPROPERTY(EditDefaultsOnly, Category = "Music")
-	TSubclassOf<UAdaptiveMusicContextSource> MusicContextSourceClass;
-
 	//~Begin APawn / AActor interface
 	virtual void BeginPlay() override;
 	virtual void EndPlay(EEndPlayReason::Type EndPlayReason) override;
-	virtual void NotifyControllerChanged() override;
-	virtual void UnPossessed() override;
 	virtual void OnMovementModeChanged(EMovementMode PrevMovementMode, uint8 PreviousCustomMode = 0) override;
 	//~End APawn / AActor interface
 
@@ -124,14 +132,7 @@ protected:
 	/** Returns the music tag for a weapon, walking up its class hierarchy. */
 	FGameplayTag FindWeaponTag(const AShooterWeapon* Weapon) const;
 
-	void RegisterMusicContextSource();
-	void UnregisterMusicContextSource();
-
 private:
-	/** The source we registered with the music subsystem (only while locally controlled). */
-	UPROPERTY(Transient)
-	TObjectPtr<UAdaptiveMusicContextSource> MusicContextSource;
-
 	FDelegateHandle HealthChangedHandle;
 
 	bool bDeathHandled = false;

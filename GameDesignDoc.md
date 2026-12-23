@@ -18,14 +18,14 @@ This GDD only covers the **Adaptive Music Plugin**: how the example project uses
 ---
 
 ## 2. Two ways to wire the player's music: push and pull
-There are two ways: **push** (your code sets tags and values) and **pull** (the plugin reads them from GAS). The Blueprint-only character is the push way, done in Blueprint instead of C++. All three characters drive the **same** songs and rules with the same tags.
+There are two ways: **push** (your code adds and removes tags on a Music component) and **pull** (the plugin reads the player's ability system every tick). The Blueprint-only character is the push way, done in Blueprint instead of C++. All three characters drive the **same** songs and rules with the same tags.
 
 - **Decision (2026-12-21):** keep both push and pull for now; trim later if it simplifies the project and plugin. **Prefer GAS wherever possible**: it keeps the wiring simplest.
 
 | Character | Parent | How music state gets to the plugin |
 |---|---|---|
-| `BP_MusicCharacter` | C++ `AMusicDemoCharacter` (no GAS) | **Push:** sets tags and values on the `AdaptiveMusicPlayerComponent` on the PlayerController |
-| `BP_MusicCharacter_GAS` | C++ `AMusicDemoCharacter_GAS` | **Pull:** keeps state as gameplay tags and attributes on its ability system; the project-side `MusicContextSource_AbilitySystem` pulls them into the music |
+| `BP_MusicCharacter` | C++ `AMusicDemoCharacter` (no GAS) | **Push:** adds and removes tags on the `Music` component on its PlayerController |
+| `BP_MusicCharacter_GAS` | C++ `AMusicDemoCharacter_GAS` | **Pull:** keeps state as gameplay tags and attributes on its ability system; the music reads them directly (no music code) |
 | `BP_MusicCharacter_BpOnly` | `Character` (no project C++) | **Push from a Blueprint graph:** the same tags, set and cleared in Blueprint |
 
 - Each character has its own player controller and game mode (`BP_MusicDemoGameMode` / `_GAS` / `_BP`), set as the GameMode override of its map. The Blueprint-only one also has its own HUD.
@@ -34,40 +34,50 @@ There are two ways: **push** (your code sets tags and values) and **pull** (the 
 ---
 
 ## 3. What drives the music
-**Music components** (plugin redesign, see [`Docs/AdaptiveMusic_Redesign.md`](Docs/AdaptiveMusic_Redesign.md)): any actor can have one. While active it asks for a song (priority from its Music State: Explore 0, Puzzle 50, Combat 75, Boss 100) or turns on layers of the playing song.
-- **Level song:** `BP_MusicDirector`'s `LevelMusic` component asks for Gnawing Truth as Explore, always.
-- **Fire Spiders:** each has an ability system component and a `Music` component (While Owner Has Tags: `Enemy.Hunting` / `Enemy.Minotaur.Searching`, which their shared AI controller sets) that turns on the **Lead** layer (Solo Guitar) while the spider is fighting or searching for the player. It stays on while any spider is, and goes off when the last one gives up or dies. Only Gnawing Truth has a Lead layer, so spiders never bring in Sawing Truth's solo.
-- The tags and rules below still work alongside the components.
+Everything goes through **Music components** (plugin redesign, see [`Docs/AdaptiveMusic_Redesign.md`](Docs/AdaptiveMusic_Redesign.md)). Each has a list of **entries** ("when → ask"); every entry that applies adds its request. A song's priority comes from its Music State (Explore 0, Puzzle 50, Combat 75, Boss 100). Songs are purely musical: no rules live in them.
+- **Who hears it:** a component on something the player owns (their controller, pawn, a held weapon) plays for that player. An enemy's component plays for the player it targets: the minotaur's and spiders' AI controller makes the player it fights the target (`AddMusicTarget`) and removes them when it gives up or dies. In multiplayer each player hears only the enemies after them.
+- **The player** (`Music` component on each of the three player controllers):
 
+| Entry | When | Asks for |
+|---|---|---|
+| Level music | Always | Gnawing Truth (Explore) |
+| Armed | Owner has `Player.Weapon` (any weapon in hand) | Guitar layer |
+| Launcher | Owner has `Player.Weapon.Launcher` | Solo layer (only Sawing Truth has one) |
+| Crouched | Owner has `Player.State.Crouching` | Guitar plays its palm-muted take (`Music.Variant.PalmMuted`; only Gnawing Truth has one) |
+| Hurt | Owner has `Player.State.Hurt` | Muffle to 1000 Hz |
+| Dead | Owner has `Player.State.Dead` | Muffle to 400 Hz (immediately) |
+
+- **Fire Spiders:** an ability system component and a `Music` component with one entry, Hunting (`Enemy.Hunting` or `Enemy.Minotaur.Searching`, set by their AI controller) → **Lead** layer (Solo Guitar). It stays on while any spider is after the player. Only Gnawing Truth has a Lead layer, so spiders never bring in Sawing Truth's solo.
+- `BP_MusicDirector` no longer has a music component; the level song comes from the player.
 
 ### 3.1 Player tags and values
-| Tag / value | Set when | Music effect |
+| Tag | Set when | Music effect |
 |---|---|---|
 | `Player.Weapon.*` | A weapon is **in hand** (not just owned). The mouse wheel cycles Unarmed → picked-up weapons; Unarmed removes the tag | Gnawing Truth adds Heavy Guitars while any weapon is held |
 | `Player.Weapon.Launcher` | The grenade launcher is in hand | Sawing Truth (minotaur) adds its Solo Guitars |
 | `Player.State.Hurt` | Health ≤ 50% (cleared above 50%, for example by a health pickup) | Muffles all music to 1000 Hz |
-| `Player.State.Dead` | The player dies (cleared on respawn) | Muffles to 350 Hz and −12 dB |
+| `Player.State.Dead` | The player dies (cleared on respawn) | Muffles to 400 Hz |
 | `Player.State.Airborne` | In the air | In the vocabulary, not used by a rule yet |
-| `Music.Value.HealthPct` | Every health change | Available to rules |
+| `Player.State.Crouching` | Crouched (C or Left Ctrl, held) | Gnawing Truth's Heavy Guitars switch to the palm-muted take while a weapon is out |
 
 - Weapon tags are looked up by walking up the weapon's class chain, so the demo's child weapons (`/Game/MusicDemo/Weapons`) use the template weapons' tags.
 - Firing doesn't drive the music; only the weapon in hand does.
+- Health is also readable directly: an entry's **Attribute Checks** can compare a GAS attribute (e.g. Health < 0.3 of MaxHealth). Not used by the demo yet.
 
 ### 3.2 The minotaur (Music component driven by GAS tags)
-The minotaur's AI controller has no music code. While he fights the player, it puts **state tags** on his ability system component. His `Music` component turns those tags into music: Song = Sawing Truth, State = `Music.State.Boss`, Activation = **While Owner Has Tags** (Hunting or Searching).
+The minotaur's AI controller knows nothing about songs. While he fights the player, it puts **state tags** on his ability system component and makes that player the target of his `Music` component. The component's entries turn the tags into music: **Fighting** (`Enemy.Hunting` or `Enemy.Minotaur.Searching`) → Sawing Truth as `Music.State.Boss`; **Hunting** (`Enemy.Hunting`, held 2 s after the tag drops) → Guitar layer; **Enraged** (`Enemy.Minotaur.Enraged`) → Guitar layer, +3 dB.
 
-| His AI state | State tags on his ability system | Music mode | Music |
+| His AI state | State tags on his ability system | Entries that apply | Music |
 |---|---|---|---|
-| Patrol | (none) | (inactive) | Level song |
-| Investigate (searching for the player) | `Enemy.Minotaur.Searching` | Searching | Sawing Truth: Drums + Bass |
-| Attack (hunting) | `Enemy.Hunting` | Hunting | Sawing Truth: Drums + Bass + Heavy Guitars |
-| Fighting at ≤ 50% health | + `Enemy.Minotaur.Enraged` | Enraged | Drums + Bass + Heavy Guitars, +3 dB (stand-in for a more intense take) |
-| (any of the above) with the grenade launcher in hand | | | + Solo Guitars (song rule on `Player.Weapon.Launcher`) |
+| Patrol | (none) | (none) | Level song |
+| Investigate (searching for the player) | `Enemy.Minotaur.Searching` | Fighting | Sawing Truth: Drums + Bass |
+| Attack (hunting) | `Enemy.Hunting` | Fighting, Hunting | Sawing Truth: Drums + Bass + Heavy Guitars |
+| Fighting at ≤ 50% health | + `Enemy.Minotaur.Enraged` | + Enraged | Drums + Bass + Heavy Guitars, +3 dB (stand-in for a more intense take) |
+| (any of the above) with the grenade launcher in hand | | (player's Launcher) | + Solo Guitars |
 
-- Each mode is picked by its own **Owner Tags**; the first matching mode in the list wins, so Enraged is listed first.
-- When he gives up, or dies (the tags clear on unpossess), the level song resumes where it left off.
-- The Fire Spiders share his AI controller (so they get the same `Enemy.Minotaur.*` state tags) but their Music component only adds the Lead layer.
-- The old music focus and its close-range Guitar boost (`Music.Value.EnemyDistance`) are no longer used by the minotaur.
+- Entries add up (no "first match wins"); use an entry's Blocked By Tags for "this but not that".
+- When he gives up, or dies (the tags clear on unpossess), the level song comes back in at the start of the section it was in (Gnawing Truth is one section, so from the top).
+- The Fire Spiders' AI controller is a child of his (so they get the same state tags and targeting), but their Music component only adds the Lead layer.
 - Possible later: the template's NPC spawners as a lower-priority music source (left out of the demo maps so far, because their fights would muddy the music).
 
 ---
@@ -77,14 +87,14 @@ Songs and stems are project content under `/Game/MusicDemo/Audio` (source files 
 
 | Song | Role | Stems (layer) | Tempo |
 |---|---|---|---|
-| **Gnawing Truth** (`SONG_GnawingTruth`) | Level / explore song | `GT_Drums` (Drums), `GT_BassGuitar` (Bass), `GT_HeavyGuitars` (Guitar), `GT_SoloGuitar` (Lead) (`GT_TempoMap`) | 94 BPM, 4/4, 24 bars |
-| **Sawing Truth** (`SONG_SawingTruth`) | Minotaur song (Boss) | `ST_Drums` (Drums), `ST_BassGuitar` (Bass), `ST_HeavyGuitars` (Guitar), `ST_SoloGuitars` (Solo) (`ST_TempoMap`) | 94 BPM, 4/4, 12 bars |
+| **Gnawing Truth** (`SONG_GnawingTruth`) | Level / explore song | `GT_Drums` (Drums), `GT_BassGuitar` (Bass), `GT_HeavyGuitars` (Guitar), `GT_MutedHeavyGuitars` (Guitar, PalmMuted variant), `GT_SoloGuitar` (Lead) (`GT_TempoMap`) | 94 BPM, 4/4, 24 bars |
+| **Sawing Truth** (`SONG_SawingTruth`) | Minotaur song (Boss) | `ST_Drums` (Drums), `ST_BassGuitar` (Bass), `ST_HeavyGuitars` (Guitar), `ST_SoloGuitars` (Solo) (`ST_TempoMap`). Stingers: start `ST_Stinger` (1 bar lead-in), finish `ST_OutroStinger` (`ST_OutroStingerTempoMap`) | 94 BPM, 4/4, 12 bars |
 
-- **Gnawing Truth:** Drums and Bass always (unarmed); Heavy Guitars join with any weapon in hand (song rule); the Solo Guitar plays while any Fire Spider is after the player (spider Music components). Resumes where it left off after the minotaur.
-- **Sawing Truth:** starts from the top each fight. Drums and Bass while he searches; Heavy Guitars while he hunts or is enraged (his Music component's modes); Solo Guitars **only** while the player holds the grenade launcher (song rule on its own `Music.Layer.Solo` layer, so spiders can't trigger it).
+- **Gnawing Truth:** Drums and Bass always (unarmed); Heavy Guitars join with any weapon in hand (player's Armed entry); the Solo Guitar plays while any Fire Spider is after the player (spider Music components). After the minotaur it comes back in at the start of its section (one section, so from the top).
+- **Sawing Truth:** starts from the top each fight. Drums and Bass while he searches; Heavy Guitars while he hunts or is enraged (his entries) or while the player holds any weapon (the player's Armed entry); Solo Guitars **only** while the player holds the grenade launcher (the player's Launcher entry on its own `Music.Layer.Solo` layer, so spiders can't trigger it).
 - Forward March and Alien Crash Landing (from ArchonCrucible) are still in the project but no longer used by the demo.
-- **Director:** `BP_MusicDirector` (placed in `LI_MusicDemoArena`) asks for the level song with its `LevelMusic` component and hands `MusicDirector_Demo` (the Hurt and Dead rules) to the music. The level song resumes where it left off after the fight.
-- **Rules:** Hurt and Dead muffling apply during both songs.
+- When the minotaur gives up or dies, Sawing Truth's outro stinger plays and Gnawing Truth waits for it (about 4.5 s), then resumes.
+- The level song comes from the player's Level music entry and comes back in at the start of its section after the fight. Hurt and Dead muffling apply during both songs.
 
 ---
 
@@ -98,7 +108,7 @@ The layout (`LI_MusicDemoArena`, a Level Instance in all three maps) is set up s
 
 ## 6. Open design questions / not yet built
 - Final tag vocabulary (`Player.State.Airborne` has no rule yet).
-- A light GAS-pull Blueprint variant (an ASC component plus loose tags, with a Blueprint context source that's polled or calls `Mark Context Dirty`). Attribute sets and effects would still need C++.
+- A light GAS-pull Blueprint variant (an ASC component plus loose tags; the music already reads any ability system on the player). Attribute sets and effects would still need C++.
 - Whether more of the minotaur's fight should be heard in the music (for example a stinger on his shield charge). His below-half-health Enraged mode exists; it needs a real intense take instead of +3 dB. **TBD**.
 
 ---
@@ -130,4 +140,11 @@ Earlier non-music entries are in [`Docs/Gameplay_Reference.md`](Docs/Gameplay_Re
 - **2026-12-22**
   - Stingers (redesign Phase 4): songs have optional Start and Finish stingers. A finish stinger only plays when the music drops to a lower-priority song or silence. Sawing Truth now opens with a one-bar lead-in stinger (`ST_Stinger`); the song comes in on the downbeat after it.
   - Music HUD (top-right): a short feed of what the music just did and why, e.g. "GT_HeavyGuitars added because Player.Weapon.Pistol (rule …)". Newest on top, up to 5 lines, each gone after 5 s. On in the demo (`bShowMusicHUD`); console `AdaptiveMusic.HUD 0/1`.
-  - `Enemy.Minotaur.Hunting` renamed to **`Enemy.Hunting`** (the fire spiders use it too). A tag redirect in `Config/DefaultGameplayTags.ini` updates assets saved with the old name.
+  - `Enemy.Minotaur.Hunting` renamed to **`Enemy.Hunting`** (the fire spiders use it too). The spider and minotaur Blueprints were re-saved with the new tag.
+  - **One Music component for everything** (redesign Phases 7–8): the director, director config, focus component, player music component, context sources, song layer rules and music values are gone. Music components hold additive entries (When: Always / Owner Has Tags / Manual, plus blocked tags, GAS attribute checks and levels; ask for a song, layers, an effect). The player's controller now carries the level song, weapon layers and Hurt/Dead muffles; enemies target the player they fight. Dead muffle is now 400 Hz (was 350 Hz −12 dB). Tested in PIE on all three maps: level song, pistol Guitar, spider Lead, minotaur Sawing Truth with stinger, launcher Solo, unarmed, Hurt 1000 Hz, Dead 400 Hz, respawn, minotaur death resuming Gnawing Truth at bar 7.
+  - **Music Overview** editor tab (Tools > Music Overview): every Music component in one table, one row per entry (when, song, priority, layers, effect), with a details panel to edit. Global view = Blueprints; Level view = the open level, live during Play (which entries are on, whose song wins, who each plays for), with Apply to Blueprint to keep changes made while playing.
+  - Docs updated for the new model: the plugin README (quick start first) and `Docs/MusicDemo_TwoWays.md` (now three ways, plus enemy targets).
+  - Entries can now also do what the old song rules did (redesign Phase 11): **Hold For** (keep applying N seconds after the condition drops), **Layers Off**, **Variants** (switch a layer to another take), **Go To Section**.
+  - **Crouching** (hold C or Left Ctrl, all three characters) sets `Player.State.Crouching`; the player's new Crouched entry switches Gnawing Truth's Heavy Guitars to the new palm-muted take (`GT_MutedHeavyGuitars`). The minotaur's Hunting entry holds for 2 s, so losing sight of the player for a moment no longer flickers the guitars. Sawing Truth got a finish stinger (`ST_OutroStinger`). Tested in PIE: crouch / stand switch the take, the hold let go 1.9 s after the tag, the outro played and Gnawing Truth resumed at bar 14 after it, and a Go To Section jump landed on the next bar.
+  - Fix: after the boss fight, Gnawing Truth could resume in its last bar (bar 24 of 24), play ~2.5 s and loop back to bar 1, which sounded like the explore music restarting right after it came back. A resume that lands in the last 2 bars of a looping section now starts the section from its first bar. Tested in PIE: the fight started at bar 23, and after the outro Gnawing Truth came in from the top.
+  - Resuming now goes back to the **start of the section** the song was last in by default (start of the song if it has no sections), instead of the bar it stopped on. Gnawing Truth is set to this; it is one section, so after the minotaur it comes back in from the top. Built and re-tested in PIE after the full build: fight from bar 11, Gnawing Truth came back from the top after the outro.

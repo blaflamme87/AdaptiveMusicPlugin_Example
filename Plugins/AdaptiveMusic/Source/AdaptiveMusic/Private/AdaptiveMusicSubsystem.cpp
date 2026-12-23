@@ -4,10 +4,6 @@
 #include "AdaptiveMusicSubsystem.h"
 
 #include "AdaptiveMusicComponent.h"
-#include "AdaptiveMusicContextSource.h"
-#include "AdaptiveMusicDirectorConfig.h"
-#include "AdaptiveMusicFocusComponent.h"
-#include "AdaptiveMusicPlayerComponent.h"
 #include "AdaptiveMusicSettings.h"
 #include "AdaptiveMusicSongDefinition.h"
 #include "Engine/Engine.h"
@@ -26,9 +22,6 @@ static TAutoConsoleVariable<int32> CVarAdaptiveMusicDebug(
 	0,
 	TEXT("Show the adaptive music state on screen (0 = off, 1 = on)."),
 	ECVF_Default);
-
-/** Safety net: rebuild the context at least this often even if nothing signalled a change. */
-static constexpr double AdaptiveMusicContextRefreshInterval = 0.25;
 
 /** Base key for on-screen debug lines (fixed keys so lines update in place). */
 static constexpr int32 AdaptiveMusicDebugBaseKey = 0x4D550000;
@@ -54,7 +47,6 @@ bool UAdaptiveMusicSubsystem::ShouldCreateSubsystem(UObject* Outer) const
 void UAdaptiveMusicSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Super::Initialize(Collection);
-	CreateConfiguredContextSources();
 }
 
 UWorld* UAdaptiveMusicSubsystem::GetWorld() const
@@ -68,35 +60,12 @@ void UAdaptiveMusicSubsystem::HandleWorldChanged(UWorld* NewWorld)
 	TrackedWorld = NewWorld;
 
 	// PIE dedicated servers run in-process, so IsRunningDedicatedServer() is not enough: ask the world.
-	const bool bWasActive = bActive;
 	bActive = NewWorld && NewWorld->IsGameWorld() && NewWorld->GetNetMode() != NM_DedicatedServer;
 	UE_LOG(LogAdaptiveMusic, Log, TEXT("Music subsystem %s in %s (NetMode %d)"), bActive ? TEXT("active") : TEXT("inactive"),
 		*GetNameSafe(NewWorld), NewWorld ? static_cast<int32>(NewWorld->GetNetMode()) : -1);
 
-	// Sources created by actors of an earlier world are stale; the rest are (re)bound to the new world.
-	ContextSources.RemoveAll([NewWorld](const TObjectPtr<UAdaptiveMusicContextSource>& Source)
-	{
-		const UWorld* SourceWorld = Source ? Source->GetTypedOuter<UWorld>() : nullptr;
-		return !Source || (SourceWorld && SourceWorld != NewWorld);
-	});
-	for (UAdaptiveMusicContextSource* Source : ContextSources)
-	{
-		if (bWasActive)
-		{
-			Source->Deinitialize();
-		}
-		if (bActive)
-		{
-			Source->Initialize(this);
-		}
-	}
-
 	WorldChangedTime = MusicTime;
 	MusicComponents.RemoveAll([](const TWeakObjectPtr<UAdaptiveMusicComponent>& Weak) { return !Weak.IsValid(); });
-
-	// Counted tags and debug values came from the previous world's actors.
-	LocalTags.Reset();
-	DebugFocusValues.Reset();
 	MarkContextDirty();
 
 	if (!bActive)
@@ -110,14 +79,7 @@ void UAdaptiveMusicSubsystem::Deinitialize()
 	StopAllPlayback(MusicTime);
 	PendingSwitch = FPendingSwitch();
 	RememberedPositions.Reset();
-	DeinitializeContextSources();
-	PlayerComponent.Reset();
-
-	DirectorConfig = nullptr;
-	FocusComponents.Reset();
-	FocusEngagedSince.Reset();
-	ActiveFocus.Reset();
-	SongOverrides.Reset();
+	MusicComponents.Reset();
 	OnDesiredSongChanged.Clear();
 	OnMixChanged.Clear();
 	OnSongChanged.Clear();
@@ -128,7 +90,7 @@ void UAdaptiveMusicSubsystem::Deinitialize()
 
 bool UAdaptiveMusicSubsystem::IsTickable() const
 {
-	// Ticks without a world to notice the next one; ticks without a config to play out the grace period.
+	// Ticks without a world to notice the next one, and to play out the level-change grace period.
 	return !IsTemplate();
 }
 
@@ -138,33 +100,8 @@ TStatId UAdaptiveMusicSubsystem::GetStatId() const
 }
 
 // ---------------------------------------------------------------------------------------------------------
-// Config, focus registration, local tags, overrides
+// Music components and the local player
 // ---------------------------------------------------------------------------------------------------------
-
-void UAdaptiveMusicSubsystem::SetDirectorConfig(UAdaptiveMusicDirectorConfig* InConfig)
-{
-	if (DirectorConfig == InConfig)
-	{
-		return;
-	}
-
-	DirectorConfig = InConfig;
-	RuleStates.Reset();
-	SongRuleRuntime.Reset();
-	if (DirectorConfig)
-	{
-		SongRuleRuntime.SetNum(DirectorConfig->SongRules.Num());
-	}
-	MarkContextDirty();
-
-	UE_LOG(LogAdaptiveMusic, Log, TEXT("Director config set: %s"), *GetNameSafe(DirectorConfig));
-}
-
-void UAdaptiveMusicSubsystem::ClearDirectorConfig()
-{
-	// The playing song isn't stopped here: song selection decides (and holds it briefly across a level change).
-	SetDirectorConfig(nullptr);
-}
 
 void UAdaptiveMusicSubsystem::RegisterMusicComponent(UAdaptiveMusicComponent* Component)
 {
@@ -181,267 +118,42 @@ void UAdaptiveMusicSubsystem::UnregisterMusicComponent(UAdaptiveMusicComponent* 
 	MarkContextDirty();
 }
 
-void UAdaptiveMusicSubsystem::RegisterFocusComponent(UAdaptiveMusicFocusComponent* Component)
+APlayerController* UAdaptiveMusicSubsystem::GetLocalPlayerController() const
 {
-	if (Component)
-	{
-		FocusComponents.AddUnique(Component);
-		MarkContextDirty();
-	}
-}
-
-void UAdaptiveMusicSubsystem::UnregisterFocusComponent(UAdaptiveMusicFocusComponent* Component)
-{
-	FocusComponents.Remove(Component);
-	FocusEngagedSince.Remove(Component);
-	if (ActiveFocus.Get() == Component)
-	{
-		ActiveFocus.Reset();
-	}
-	MarkContextDirty();
-}
-
-UAdaptiveMusicFocusComponent* UAdaptiveMusicSubsystem::GetActiveFocus() const
-{
-	return ActiveFocus.Get();
-}
-
-void UAdaptiveMusicSubsystem::AddContextTag(FGameplayTag Tag)
-{
-	if (Tag.IsValid())
-	{
-		++LocalTags.FindOrAdd(Tag);
-		MarkContextDirty();
-	}
-}
-
-void UAdaptiveMusicSubsystem::RemoveContextTag(FGameplayTag Tag)
-{
-	if (int32* Count = LocalTags.Find(Tag))
-	{
-		if (--(*Count) <= 0)
-		{
-			LocalTags.Remove(Tag);
-		}
-		MarkContextDirty();
-	}
-}
-
-int32 UAdaptiveMusicSubsystem::PushSongOverride(UAdaptiveMusicSongDefinition* Song, int32 Priority, const FAdaptiveMusicTransition& Transition)
-{
-	if (!Song)
-	{
-		return INDEX_NONE;
-	}
-
-	FAdaptiveMusicSongOverride& Entry = SongOverrides.AddDefaulted_GetRef();
-	Entry.Handle = NextOverrideHandle++;
-	Entry.Song = Song;
-	Entry.Priority = Priority;
-	Entry.Transition = Transition;
-	Entry.PushTime = MusicTime;
-	return Entry.Handle;
-}
-
-void UAdaptiveMusicSubsystem::PopSongOverride(int32 Handle)
-{
-	SongOverrides.RemoveAll([Handle](const FAdaptiveMusicSongOverride& Entry) { return Entry.Handle == Handle; });
-}
-
-void UAdaptiveMusicSubsystem::SetDebugFocusValue(FGameplayTag ValueTag, float Amount)
-{
-	if (ValueTag.IsValid())
-	{
-		DebugFocusValues.Add(ValueTag, Amount);
-		MarkContextDirty();
-	}
-}
-
-// ---------------------------------------------------------------------------------------------------------
-// Player component and context sources
-// ---------------------------------------------------------------------------------------------------------
-
-void UAdaptiveMusicSubsystem::RegisterPlayerComponent(UAdaptiveMusicPlayerComponent* Component)
-{
-	PlayerComponent = Component;
-	MarkContextDirty();
-}
-
-void UAdaptiveMusicSubsystem::UnregisterPlayerComponent(UAdaptiveMusicPlayerComponent* Component)
-{
-	if (PlayerComponent.Get() == Component)
-	{
-		PlayerComponent.Reset();
-		MarkContextDirty();
-	}
-}
-
-void UAdaptiveMusicSubsystem::RegisterContextSource(UAdaptiveMusicContextSource* Source)
-{
-	if (Source && !ContextSources.Contains(Source))
-	{
-		ContextSources.Add(Source);
-		if (bActive)
-		{
-			Source->Initialize(this);
-		}
-		MarkContextDirty();
-	}
-}
-
-void UAdaptiveMusicSubsystem::UnregisterContextSource(UAdaptiveMusicContextSource* Source)
-{
-	if (Source && ContextSources.Remove(Source) > 0)
-	{
-		Source->Deinitialize();
-		MarkContextDirty();
-	}
-}
-
-void UAdaptiveMusicSubsystem::CreateConfiguredContextSources()
-{
-	for (const TSoftClassPtr<UAdaptiveMusicContextSource>& SourceClass : UAdaptiveMusicSettings::Get()->ContextSources)
-	{
-		if (UClass* Class = SourceClass.LoadSynchronous())
-		{
-			RegisterContextSource(NewObject<UAdaptiveMusicContextSource>(this, Class));
-		}
-		else if (!SourceClass.IsNull())
-		{
-			UE_LOG(LogAdaptiveMusic, Warning, TEXT("Context source class %s could not be loaded."), *SourceClass.ToString());
-		}
-	}
-}
-
-void UAdaptiveMusicSubsystem::DeinitializeContextSources()
-{
-	for (UAdaptiveMusicContextSource* Source : ContextSources)
-	{
-		if (Source)
-		{
-			Source->Deinitialize();
-		}
-	}
-	ContextSources.Reset();
-}
-
-// ---------------------------------------------------------------------------------------------------------
-// Context
-// ---------------------------------------------------------------------------------------------------------
-
-void UAdaptiveMusicSubsystem::RebuildContext(double Now)
-{
-	bContextDirty = false;
-	LastContextRebuildTime = Now;
-
-	UWorld* World = GetWorld();
+	const UWorld* World = GetWorld();
 	APlayerController* PlayerController = World ? World->GetFirstPlayerController() : nullptr;
-	APlayerState* LocalPlayerState = PlayerController ? PlayerController->PlayerState.Get() : nullptr;
-
-	// PLAYER tags: the push component, the context sources and the subsystem's own counted tags.
-	FAdaptiveMusicContextBuilder Builder;
-	if (const UAdaptiveMusicPlayerComponent* PushComponent = PlayerComponent.Get())
-	{
-		PushComponent->AppendTags(Builder.Tags);
-	}
-	for (UAdaptiveMusicContextSource* Source : ContextSources)
-	{
-		if (Source)
-		{
-			Source->GatherPlayerContext(PlayerController, Builder);
-		}
-	}
-	for (const TPair<FGameplayTag, int32>& LocalTag : LocalTags)
-	{
-		Builder.Tags.AddTag(LocalTag.Key);
-	}
-
-	Context.Player.Tags = MoveTemp(Builder.Tags);
-	Context.Player.bPresent = true;
-
-	// FOCUS: highest Priority among the components engaged with the local player; tie = most recently engaged.
-	SelectFocus(LocalPlayerState, Now);
+	return (PlayerController && PlayerController->IsLocalController()) ? PlayerController : nullptr;
 }
 
-void UAdaptiveMusicSubsystem::SelectFocus(const APlayerState* LocalPlayerState, double Now)
+void UAdaptiveMusicSubsystem::RefreshLocalPlayer()
 {
-	FocusComponents.RemoveAll([](const TWeakObjectPtr<UAdaptiveMusicFocusComponent>& Weak) { return !Weak.IsValid(); });
+	MusicComponents.RemoveAll([](const TWeakObjectPtr<UAdaptiveMusicComponent>& Weak) { return !Weak.IsValid(); });
 
-	UAdaptiveMusicFocusComponent* Best = nullptr;
-	double BestSince = 0.0;
-
-	for (const TWeakObjectPtr<UAdaptiveMusicFocusComponent>& Weak : FocusComponents)
+	// The player is always part of the music: their tags are read every tick (ability system, player state,
+	// controller), plus the tags pushed into the Music components of their own things.
+	FGameplayTagContainer Tags;
+	if (const APlayerController* PlayerController = GetLocalPlayerController())
 	{
-		UAdaptiveMusicFocusComponent* Component = Weak.Get();
-		if (!Component)
+		Tags = UAdaptiveMusicComponent::GatherActorTags(PlayerController);
+		for (const TWeakObjectPtr<UAdaptiveMusicComponent>& Weak : MusicComponents)
 		{
-			continue;
-		}
-
-		if (!Component->IsEngagedWith(LocalPlayerState))
-		{
-			FocusEngagedSince.Remove(Weak);
-			continue;
-		}
-
-		const double Since = FocusEngagedSince.FindOrAdd(Weak, Now);
-		if (!Best || Component->Priority > Best->Priority || (Component->Priority == Best->Priority && Since > BestSince))
-		{
-			Best = Component;
-			BestSince = Since;
-		}
-	}
-
-	ActiveFocus = Best;
-}
-
-void UAdaptiveMusicSubsystem::RefreshPlayerValues()
-{
-	// PLAYER values: the context sources, then the push component, every tick (e.g. health changes constantly).
-	// Pushed values are applied last so an explicit SetMusicValue overrides a pulled value for the same tag.
-	Context.Player.Values.Reset();
-	FAdaptiveMusicContextBuilder Builder;
-	if (!ContextSources.IsEmpty())
-	{
-		const UWorld* World = GetWorld();
-		APlayerController* PlayerController = World ? World->GetFirstPlayerController() : nullptr;
-		for (UAdaptiveMusicContextSource* Source : ContextSources)
-		{
-			if (Source)
+			const UAdaptiveMusicComponent* Component = Weak.Get();
+			const APlayerState* OwningPlayer = Component ? Component->GetOwningPlayer() : nullptr;
+			if (Component && (Component->GetOwner() == PlayerController || (OwningPlayer && OwningPlayer == PlayerController->PlayerState)))
 			{
-				Source->GatherPlayerValues(PlayerController, Builder);
+				Tags.AppendTags(Component->GetOwnerTags());
 			}
 		}
 	}
-	if (const UAdaptiveMusicPlayerComponent* PushComponent = PlayerComponent.Get())
+	if (!Tags.HasAllExact(LocalPlayerTags) || !LocalPlayerTags.HasAllExact(Tags))
 	{
-		PushComponent->AppendValues(Builder.Values);
-	}
-	Context.Player.Values = MoveTemp(Builder.Values);
-
-	// FOCUS side: copied every tick so replicated values/tags are seen without waiting for a rebuild.
-	Context.Focus.Reset();
-	if (const UAdaptiveMusicFocusComponent* Focus = ActiveFocus.Get())
-	{
-		Context.Focus.bPresent = true;
-		Context.Focus.Tags = Focus->GetFocusTags();
-		for (const FAdaptiveMusicFocusValue& Value : Focus->GetValues())
-		{
-			Context.Focus.Values.Add(Value.Value, Value.Amount);
-		}
-		for (const TPair<FGameplayTag, float>& Override : DebugFocusValues)
-		{
-			Context.Focus.Values.Add(Override.Key, Override.Value);
-		}
-	}
-	else
-	{
-		Context.Focus.bPresent = false;
+		LocalPlayerTags = MoveTemp(Tags);
+		bStatusDirty = true;
 	}
 }
 
 // ---------------------------------------------------------------------------------------------------------
-// Song selection and mix evaluation
+// Song selection and mix
 // ---------------------------------------------------------------------------------------------------------
 
 void UAdaptiveMusicSubsystem::SelectSong(double Now)
@@ -468,89 +180,32 @@ void UAdaptiveMusicSubsystem::SelectSong(double Now)
 		}
 	};
 
-	// 1. The active focus brings its own song.
-	if (const UAdaptiveMusicFocusComponent* Focus = ActiveFocus.Get())
-	{
-		if (Focus->Song)
-		{
-			FCandidate Candidate;
-			Candidate.Song = Focus->Song;
-			Candidate.Priority = Focus->Priority;
-			Candidate.Order = FocusEngagedSince.FindRef(ActiveFocus);
-			Candidate.Transition = Focus->Transition;
-			Candidate.Reason = FString::Printf(TEXT("focus %s"), *DisplayName(Focus->GetOwner()));
-			Consider(MoveTemp(Candidate));
-		}
-	}
-
-	// 2. Director song rules (active when matching or inside their release delay).
-	if (DirectorConfig)
-	{
-		SongRuleRuntime.SetNum(DirectorConfig->SongRules.Num());
-		for (int32 i = 0; i < DirectorConfig->SongRules.Num(); ++i)
-		{
-			const FAdaptiveMusicSongRule& Rule = DirectorConfig->SongRules[i];
-			FSongRuleRuntime& Runtime = SongRuleRuntime[i];
-
-			const bool bMatches = FAdaptiveMusicRuleEvaluator::MatchesConditions(Context.GetSide(Rule.Side), Rule.TagQuery, Rule.ValueConditions);
-			if (bMatches)
-			{
-				Runtime.LastMatchTime = Now;
-			}
-			const bool bActiveNow = bMatches || (Rule.ReleaseDelay > 0.0f && (Now - Runtime.LastMatchTime) <= Rule.ReleaseDelay);
-
-			if (!bActiveNow)
-			{
-				Runtime.ActiveSince = -1.0;
-				continue;
-			}
-			if (Runtime.ActiveSince < 0.0)
-			{
-				Runtime.ActiveSince = Now;
-			}
-
-			if (Rule.Song)
-			{
-				FCandidate Candidate;
-				Candidate.Song = Rule.Song;
-				Candidate.Priority = Rule.Priority;
-				Candidate.Order = Runtime.ActiveSince;
-				Candidate.Transition = Rule.bOverrideTransition ? Rule.Transition : Rule.Song->TransitionIn;
-				Candidate.Reason = FString::Printf(TEXT("song rule '%s'"), *Rule.DebugName);
-				Consider(MoveTemp(Candidate));
-			}
-		}
-	}
-
-	// 3. Music components that ask for a song (priority from their Music State).
-	MusicComponents.RemoveAll([](const TWeakObjectPtr<UAdaptiveMusicComponent>& Weak) { return !Weak.IsValid(); });
+	// Every entry that applies, of every Music component playing for the local player, may ask for a song.
+	const APlayerController* LocalPlayer = GetLocalPlayerController();
 	for (const TWeakObjectPtr<UAdaptiveMusicComponent>& Weak : MusicComponents)
 	{
 		const UAdaptiveMusicComponent* Component = Weak.Get();
-		UAdaptiveMusicSongDefinition* ComponentSong = Component ? Component->GetActiveSong() : nullptr;
-		if (ComponentSong && Component->IsMusicActive())
+		if (!Component || !Component->HasActiveEntries() || !Component->IsForPlayer(LocalPlayer))
 		{
+			continue;
+		}
+		for (int32 EntryIndex = 0; EntryIndex < Component->Entries.Num(); ++EntryIndex)
+		{
+			const FAdaptiveMusicEntry& Entry = Component->Entries[EntryIndex];
+			if (!Entry.Song || !Component->IsEntryActive(EntryIndex))
+			{
+				continue;
+			}
 			FCandidate Candidate;
-			Candidate.Song = ComponentSong;
-			Candidate.Priority = Component->GetSongPriority();
-			Candidate.Order = Component->GetActiveSince();
-			Candidate.Transition = Component->GetSongTransition();
-			Candidate.Reason = FString::Printf(TEXT("%s (%s)"), *DescribeComponentCause(*Component),
-				Component->State.IsValid() ? *LayerName(Component->State) : TEXT("no state"));
+			Candidate.Song = Entry.Song;
+			Candidate.Priority = Component->GetEntryPriority(EntryIndex);
+			Candidate.Order = Component->GetEntryActiveSince(EntryIndex);
+			Candidate.Transition = Component->GetEntryTransition(EntryIndex);
+			Candidate.Reason = Entry.State.IsValid()
+				? FString::Printf(TEXT("%s, %s"), *DescribeEntryCause(*Component, EntryIndex), *LayerName(Entry.State))
+				: DescribeEntryCause(*Component, EntryIndex);
 			Consider(MoveTemp(Candidate));
 		}
-	}
-
-	// 4. Overrides pushed from gameplay.
-	for (const FAdaptiveMusicSongOverride& Override : SongOverrides)
-	{
-		FCandidate Candidate;
-		Candidate.Song = Override.Song;
-		Candidate.Priority = Override.Priority;
-		Candidate.Order = Override.PushTime;
-		Candidate.Transition = Override.Transition;
-		Candidate.Reason = FString::Printf(TEXT("override #%d"), Override.Handle);
-		Consider(MoveTemp(Candidate));
 	}
 
 	FAdaptiveMusicDesiredSong NewDesired;
@@ -560,13 +215,6 @@ void UAdaptiveMusicSubsystem::SelectSong(double Now)
 		NewDesired.Transition = Best->Transition;
 		NewDesired.Priority = Best->Priority;
 		NewDesired.Reason = Best->Reason;
-	}
-	else if (DirectorConfig && DirectorConfig->DefaultSong)
-	{
-		NewDesired.Song = DirectorConfig->DefaultSong;
-		NewDesired.Transition = DirectorConfig->DefaultSong->TransitionIn;
-		NewDesired.Transition.StartOptions = DirectorConfig->DefaultSongStart;
-		NewDesired.Reason = TEXT("default");
 	}
 
 	// Nothing asks for a song right after a level change: keep the old one while the new level's music streams in.
@@ -583,8 +231,6 @@ void UAdaptiveMusicSubsystem::SelectSong(double Now)
 
 	if (bSongChanged)
 	{
-		// Latch and release memory belong to the song that was running.
-		RuleStates.Reset();
 		UE_LOG(LogAdaptiveMusic, Log, TEXT("Desired song -> %s (%s)"), *GetNameSafe(DesiredSong.Song), *DesiredSong.Reason);
 		if (DesiredSong.Song)
 		{
@@ -622,61 +268,265 @@ bool UAdaptiveMusicSubsystem::MixEquals(const FAdaptiveMusicMixState& A, const F
 void UAdaptiveMusicSubsystem::UpdateMix(double Now)
 {
 	FAdaptiveMusicMixState NewMix;
-	if (DesiredSong.Song)
+	LayerAskers.Reset();
+	EffectAskers.Reset();
+	LayerOffAskers.Reset();
+	VariantAskers.Reset();
+	TArray<bool> JumpStillAsked;
+	JumpStillAsked.Init(false, JumpRequests.Num());
+
+	const UAdaptiveMusicSongDefinition* Song = DesiredSong.Song;
+	if (Song)
 	{
-		NewMix = FAdaptiveMusicRuleEvaluator::Evaluate(*DesiredSong.Song, DirectorConfig ? &DirectorConfig->GlobalLayerRules : nullptr, Context, RuleStates, Now);
+		const int32 NumLayers = Song->Layers.Num();
+		const bool bSameSong = MixSong.Get() == Song && MixState.Layers.Num() == NumLayers;
 
-		// Layers asked for by active Music components (and their modes) are on; layers this song doesn't have are ignored.
-		// Their effects then muffle (lowest cutoff wins) and change the volume (gains add up).
-		auto ApplyEffect = [&NewMix, this](const FAdaptiveMusicEffect& Effect)
+		// 1. The song's defaults. A layer keeps the timing of whoever changed it last, so it also turns off on their beat.
+		NewMix.Layers.SetNum(NumLayers);
+		LayerAskers.SetNum(NumLayers);
+		LayerOffAskers.SetNum(NumLayers);
+		VariantAskers.SetNum(NumLayers);
+		// The winning variant request per layer: priority, then most recent.
+		TArray<int32> VariantChoice;
+		TArray<int32> VariantPriority;
+		TArray<double> VariantSince;
+		TArray<const FAdaptiveMusicEntry*> VariantEntry;
+		VariantChoice.Init(INDEX_NONE, NumLayers);
+		VariantPriority.Init(0, NumLayers);
+		VariantSince.Init(0.0, NumLayers);
+		VariantEntry.Init(nullptr, NumLayers);
+		for (int32 LayerIndex = 0; LayerIndex < NumLayers; ++LayerIndex)
 		{
-			if (Effect.IsEmpty())
+			const FAdaptiveMusicLayer& Layer = Song->Layers[LayerIndex];
+			FAdaptiveMusicLayerMixState& State = NewMix.Layers[LayerIndex];
+			State.bEnabled = Layer.bStartEnabled;
+			State.VariantIndex = Layer.DefaultVariant.IsValid() ? Song->FindVariantIndex(LayerIndex, Layer.DefaultVariant) : INDEX_NONE;
+			if (State.VariantIndex == INDEX_NONE && !Layer.Variants.IsEmpty())
 			{
-				return;
+				State.VariantIndex = 0;
 			}
-			for (int32 LayerIndex = 0; LayerIndex < NewMix.Layers.Num(); ++LayerIndex)
+			State.CutoffHz = Layer.DefaultCutoffHz;
+			State.GainDb = Layer.DefaultGainDb;
+			if (bSameSong)
 			{
-				if (!Effect.OnlyLayers.IsEmpty() && !Effect.OnlyLayers.HasTagExact(DesiredSong.Song->Layers[LayerIndex].LayerTag))
-				{
-					continue;
-				}
-				FAdaptiveMusicLayerMixState& Layer = NewMix.Layers[LayerIndex];
-				if (Effect.bMuffle)
-				{
-					Layer.CutoffHz = FMath::Min(Layer.CutoffHz, Effect.MuffleCutoffHz);
-				}
-				Layer.GainDb += Effect.GainDb;
+				State.Quantization = MixState.Layers[LayerIndex].Quantization;
+				State.FadeTime = MixState.Layers[LayerIndex].FadeTime;
 			}
-		};
+		}
 
+		// 2. Layers and effects asked for by the entries that apply (Music components playing for the local player).
+		// Layers the song doesn't have are ignored; muffles take the lowest cutoff, volume changes add up.
+		const APlayerController* LocalPlayer = GetLocalPlayerController();
 		for (const TWeakObjectPtr<UAdaptiveMusicComponent>& Weak : MusicComponents)
 		{
 			const UAdaptiveMusicComponent* Component = Weak.Get();
-			if (!Component || !Component->IsMusicActive())
+			if (!Component || !Component->HasActiveEntries() || !Component->IsForPlayer(LocalPlayer))
 			{
 				continue;
 			}
-			ApplyEffect(Component->Effect);
-			if (const FAdaptiveMusicMode* Mode = Component->GetActiveMode())
+			for (int32 EntryIndex = 0; EntryIndex < Component->Entries.Num(); ++EntryIndex)
 			{
-				ApplyEffect(Mode->Effect);
-			}
-			for (const FGameplayTag& LayerTag : Component->GetActiveLayers())
-			{
-				const int32 LayerIndex = DesiredSong.Song->FindLayerIndex(LayerTag);
-				if (NewMix.Layers.IsValidIndex(LayerIndex))
+				const FAdaptiveMusicEntry& Entry = Component->Entries[EntryIndex];
+				if (!Component->IsEntryActive(EntryIndex) || !Entry.AppliesInSong(Song))
 				{
-					FAdaptiveMusicLayerMixState& Layer = NewMix.Layers[LayerIndex];
-					Layer.bEnabled = true;
-					if (Layer.VariantIndex == INDEX_NONE && !DesiredSong.Song->Layers[LayerIndex].Variants.IsEmpty())
+					continue;
+				}
+				const FAsker Asker{ Component, EntryIndex };
+				for (const FGameplayTag& LayerTag : Entry.Layers)
+				{
+					const int32 LayerIndex = Song->FindLayerIndex(LayerTag);
+					if (!NewMix.Layers.IsValidIndex(LayerIndex))
 					{
-						Layer.VariantIndex = 0;
+						continue;
 					}
+					FAdaptiveMusicLayerMixState& State = NewMix.Layers[LayerIndex];
+					State.bEnabled = true;
+					if (State.VariantIndex == INDEX_NONE && !Song->Layers[LayerIndex].Variants.IsEmpty())
+					{
+						State.VariantIndex = 0;
+					}
+					State.Quantization = Entry.Quantization;
+					State.FadeTime = Entry.FadeTime;
+					LayerAskers[LayerIndex].Add(Asker);
+				}
+				if (!Entry.Effect.IsEmpty())
+				{
+					for (int32 LayerIndex = 0; LayerIndex < NumLayers; ++LayerIndex)
+					{
+						if (!Entry.Effect.OnlyLayers.IsEmpty() && !Entry.Effect.OnlyLayers.HasTagExact(Song->Layers[LayerIndex].LayerTag))
+						{
+							continue;
+						}
+						FAdaptiveMusicLayerMixState& State = NewMix.Layers[LayerIndex];
+						if (Entry.Effect.bMuffle)
+						{
+							State.CutoffHz = FMath::Min(State.CutoffHz, Entry.Effect.MuffleCutoffHz);
+						}
+						State.GainDb += Entry.Effect.GainDb;
+						State.Quantization = Entry.Quantization;
+						State.FadeTime = Entry.FadeTime;
+					}
+					EffectAskers.Add(Asker);
+				}
+				for (const FGameplayTag& LayerTag : Entry.LayersOff)
+				{
+					const int32 LayerIndex = Song->FindLayerIndex(LayerTag);
+					if (LayerOffAskers.IsValidIndex(LayerIndex))
+					{
+						LayerOffAskers[LayerIndex].Add(Asker);
+					}
+				}
+				for (const FAdaptiveMusicVariantChoice& Choice : Entry.Variants)
+				{
+					const int32 LayerIndex = Song->FindLayerIndex(Choice.Layer);
+					const int32 VariantIndex = NewMix.Layers.IsValidIndex(LayerIndex) ? Song->FindVariantIndex(LayerIndex, Choice.Variant) : INDEX_NONE;
+					if (VariantIndex == INDEX_NONE)
+					{
+						continue;
+					}
+					const int32 Priority = Component->GetEntryPriority(EntryIndex);
+					const double Since = Component->GetEntryActiveSince(EntryIndex);
+					if (!VariantEntry[LayerIndex] || Priority > VariantPriority[LayerIndex]
+						|| (Priority == VariantPriority[LayerIndex] && Since >= VariantSince[LayerIndex]))
+					{
+						VariantChoice[LayerIndex] = VariantIndex;
+						VariantPriority[LayerIndex] = Priority;
+						VariantSince[LayerIndex] = Since;
+						VariantEntry[LayerIndex] = &Entry;
+						VariantAskers[LayerIndex] = Asker;
+					}
+				}
+				if (Entry.GoToSection.IsValid() && Song->FindSection(Entry.GoToSection))
+				{
+					const int32 Found = JumpRequests.IndexOfByPredicate([&](const FJumpRequest& Request)
+					{
+						return Request.Component.Get() == Component && Request.EntryIndex == EntryIndex && Request.Song.Get() == Song;
+					});
+					if (Found != INDEX_NONE)
+					{
+						JumpStillAsked[Found] = true;
+					}
+					else
+					{
+						// A new start: jump once (kept while the entry applies so the jump can wait for its beat).
+						FJumpRequest& Request = JumpRequests.AddDefaulted_GetRef();
+						Request.Component = Component;
+						Request.EntryIndex = EntryIndex;
+						Request.Song = Song;
+						Request.Section = Entry.GoToSection;
+						Request.Quantization = Entry.Quantization;
+						Request.Time = Now;
+						JumpStillAsked.Add(true);
+						// Playback never restarts the section that's already playing, so don't claim a jump then.
+						const bool bAlreadyThere = PlaybackDebug.CurrentSong.Get() == Song && PlaybackDebug.CurrentSection == Entry.GoToSection;
+						if (bAlreadyThere)
+						{
+							AddMusicEvent(EAdaptiveMusicEventKind::Info, FString::Printf(TEXT("Already in %s, no jump (%s)"),
+								*LayerName(Entry.GoToSection), *DescribeEntryCause(*Component, EntryIndex)));
+						}
+						else
+						{
+							AddMusicEvent(EAdaptiveMusicEventKind::Section, FString::Printf(TEXT("Jump to %s because %s"),
+								*LayerName(Entry.GoToSection), *DescribeEntryCause(*Component, EntryIndex)));
+						}
+					}
+				}
+			}
+		}
+
+		// Variants: the winning request, else the layer's default. Its timing applies only when the variant changes.
+		for (int32 LayerIndex = 0; LayerIndex < NumLayers; ++LayerIndex)
+		{
+			FAdaptiveMusicLayerMixState& State = NewMix.Layers[LayerIndex];
+			if (VariantChoice[LayerIndex] != INDEX_NONE)
+			{
+				State.VariantIndex = VariantChoice[LayerIndex];
+				if (!bSameSong || MixState.Layers[LayerIndex].VariantIndex != State.VariantIndex)
+				{
+					State.Quantization = VariantEntry[LayerIndex]->Quantization;
+					State.FadeTime = VariantEntry[LayerIndex]->FadeTime;
+				}
+			}
+		}
+
+		// Layers Off win over any entry that turns a layer on.
+		for (int32 LayerIndex = 0; LayerIndex < NumLayers; ++LayerIndex)
+		{
+			if (LayerOffAskers[LayerIndex].IsEmpty())
+			{
+				continue;
+			}
+			FAdaptiveMusicLayerMixState& State = NewMix.Layers[LayerIndex];
+			State.bEnabled = false;
+			const FAsker& First = LayerOffAskers[LayerIndex][0];
+			if (const UAdaptiveMusicComponent* OffComponent = First.Component.Get(); OffComponent && OffComponent->Entries.IsValidIndex(First.EntryIndex)
+				&& (!bSameSong || MixState.Layers[LayerIndex].bEnabled))
+			{
+				State.Quantization = OffComponent->Entries[First.EntryIndex].Quantization;
+				State.FadeTime = OffComponent->Entries[First.EntryIndex].FadeTime;
+			}
+		}
+
+		// 3. Suppression: a variant can silence other layers while it plays (Variant > Suppress Layers). A suppressed
+		// layer keeps its own state, so it returns exactly as it was.
+		const TArray<FAdaptiveMusicLayerMixState> BeforeSuppression = NewMix.Layers;
+		for (int32 SuppressorIndex = 0; SuppressorIndex < NumLayers; ++SuppressorIndex)
+		{
+			const FAdaptiveMusicLayerMixState& Suppressor = BeforeSuppression[SuppressorIndex];
+			const FAdaptiveMusicLayer& SuppressorLayer = Song->Layers[SuppressorIndex];
+			if (!Suppressor.bEnabled || !SuppressorLayer.Variants.IsValidIndex(Suppressor.VariantIndex))
+			{
+				continue;
+			}
+			const FAdaptiveMusicLayerVariant& Variant = SuppressorLayer.Variants[Suppressor.VariantIndex];
+			if (Variant.SuppressLayers.IsEmpty())
+			{
+				continue;
+			}
+			for (int32 TargetIndex = 0; TargetIndex < NumLayers; ++TargetIndex)
+			{
+				if (TargetIndex == SuppressorIndex || !Song->Layers[TargetIndex].LayerTag.MatchesAny(Variant.SuppressLayers))
+				{
+					continue;
+				}
+				FAdaptiveMusicLayerMixState& Target = NewMix.Layers[TargetIndex];
+				// Lowest SuppressGainDb wins when several variants hit one layer.
+				if (Target.SuppressedBy == INDEX_NONE || Variant.SuppressGainDb < Target.SuppressGainDb)
+				{
+					Target.SuppressGainDb = Variant.SuppressGainDb;
+					Target.SuppressedBy = SuppressorIndex;
+					// The change belongs to the suppressor: use its quantization and fade.
+					Target.Quantization = Suppressor.Quantization;
+					Target.FadeTime = Suppressor.FadeTime;
 				}
 			}
 		}
 	}
 
+	// Section jumps: drop the ones whose entry stopped (or whose song isn't wanted any more); the newest one left is
+	// the pending jump (playback acts on it once, at its quantization).
+	for (int32 Index = JumpRequests.Num() - 1; Index >= 0; --Index)
+	{
+		if (!JumpStillAsked.IsValidIndex(Index) || !JumpStillAsked[Index])
+		{
+			JumpRequests.RemoveAt(Index);
+		}
+	}
+	const FJumpRequest* Newest = nullptr;
+	for (const FJumpRequest& Request : JumpRequests)
+	{
+		if (Request.Song.Get() == Song && (!Newest || Request.Time >= Newest->Time))
+		{
+			Newest = &Request;
+		}
+	}
+	if (Newest)
+	{
+		NewMix.PendingSection = Newest->Section;
+		NewMix.PendingSectionQuantization = Newest->Quantization;
+	}
+
+	MixSong = Song;
 	const bool bChanged = !MixEquals(MixState, NewMix);
 	MixState = MoveTemp(NewMix);
 	if (bChanged)
@@ -702,13 +552,7 @@ void UAdaptiveMusicSubsystem::Tick(float DeltaTime)
 		return;
 	}
 
-
-	if (bContextDirty || (Now - LastContextRebuildTime) >= AdaptiveMusicContextRefreshInterval)
-	{
-		RebuildContext(Now);
-	}
-
-	RefreshPlayerValues();
+	RefreshLocalPlayer();
 	TrackCauses();
 	SelectSong(Now);
 	UpdateMix(Now);
@@ -732,106 +576,35 @@ void UAdaptiveMusicSubsystem::BuildDebugLines(TArray<FString>& OutLines) const
 {
 	const UAdaptiveMusicSongDefinition* Song = DesiredSong.Song;
 
-	OutLines.Add(FString::Printf(TEXT("MUSIC song: desired=%s (%s) current=%s"),
-		*GetNameSafe(Song), *DesiredSong.Reason, *GetNameSafe(PlaybackDebug.CurrentSong)));
-	OutLines.Add(FString::Printf(TEXT("MUSIC driver: %s  section: %s  bar.beat: %d.%.1f"),
-		Song ? (Song->Driver == EAdaptiveMusicDriver::Player ? TEXT("Player") : TEXT("Focus")) : TEXT("-"),
-		*PlaybackDebug.CurrentSection.ToString(), PlaybackDebug.Bar, PlaybackDebug.Beat));
+	OutLines.Add(FString::Printf(TEXT("MUSIC song: desired=%s (%s, priority %d) current=%s"),
+		*GetNameSafe(Song), *DesiredSong.Reason, DesiredSong.Priority, *GetNameSafe(PlaybackDebug.CurrentSong)));
+	OutLines.Add(FString::Printf(TEXT("MUSIC section: %s  bar.beat: %d.%.1f"), *PlaybackDebug.CurrentSection.ToString(), PlaybackDebug.Bar, PlaybackDebug.Beat));
 
-	// Focus.
-	if (const UAdaptiveMusicFocusComponent* Focus = ActiveFocus.Get())
+	// Music components with entries that apply, for the local player.
+	const APlayerController* LocalPlayer = GetLocalPlayerController();
+	int32 NumIdle = 0;
+	for (const TWeakObjectPtr<UAdaptiveMusicComponent>& Weak : MusicComponents)
 	{
-		FString ValuesText;
-		for (const TPair<FGameplayTag, float>& Value : Context.Focus.Values)
+		const UAdaptiveMusicComponent* Component = Weak.Get();
+		if (!Component)
 		{
-			ValuesText += FString::Printf(TEXT("%s=%.2f "), *Value.Key.ToString(), Value.Value);
+			continue;
 		}
-		OutLines.Add(FString::Printf(TEXT("MUSIC focus: %s prio=%d tags=[%s] values=[%s]"),
-			*GetNameSafe(Focus->GetOwner()), Focus->Priority, *Context.Focus.Tags.ToStringSimple(), *ValuesText.TrimEnd()));
-	}
-	else
-	{
-		OutLines.Add(TEXT("MUSIC focus: none"));
-	}
-
-	// Active Music components.
-	{
-		FString Active;
-		int32 NumInactive = 0;
-		for (const TWeakObjectPtr<UAdaptiveMusicComponent>& Weak : MusicComponents)
+		if (!Component->HasActiveEntries() || !Component->IsForPlayer(LocalPlayer))
 		{
-			const UAdaptiveMusicComponent* Component = Weak.Get();
-			if (!Component)
-			{
-				continue;
-			}
-			if (!Component->IsMusicActive())
-			{
-				++NumInactive;
-				continue;
-			}
-			Active += FString::Printf(TEXT("%s%s"), Active.IsEmpty() ? TEXT("") : TEXT(", "), *GetNameSafe(Component->GetOwner()));
-			if (!Component->GetMusicMode().IsNone())
-			{
-				Active += FString::Printf(TEXT(" mode=%s"), *Component->GetMusicMode().ToString());
-			}
-			if (const UAdaptiveMusicSongDefinition* ComponentSong = Component->GetActiveSong())
-			{
-				Active += FString::Printf(TEXT(" song=%s prio=%d"), *GetNameSafe(ComponentSong), Component->GetSongPriority());
-			}
-			const FGameplayTagContainer ActiveLayers = Component->GetActiveLayers();
-			if (!ActiveLayers.IsEmpty())
-			{
-				Active += FString::Printf(TEXT(" layers=[%s]"), *ActiveLayers.ToStringSimple());
-			}
+			++NumIdle;
+			continue;
 		}
-		OutLines.Add(FString::Printf(TEXT("MUSIC components: active [%s], %d inactive"), *Active, NumInactive));
-	}
-
-	// Player tags, filtered to the ones some rule actually reads.
-	FGameplayTagContainer Relevant;
-	auto CollectQueryTags = [&Relevant](const FGameplayTagQuery& Query)
-	{
-		TArray<FGameplayTag> QueryTags;
-		Query.GetGameplayTagArray(QueryTags);
-		for (const FGameplayTag& QueryTag : QueryTags)
+		TArray<FString> Names;
+		for (const FName& Name : Component->GetActiveEntryNames())
 		{
-			Relevant.AddTag(QueryTag);
+			Names.Add(Name.ToString());
 		}
-	};
-	if (DirectorConfig)
-	{
-		for (const FAdaptiveMusicLayerRule& Rule : DirectorConfig->GlobalLayerRules) { CollectQueryTags(Rule.TagQuery); }
-		for (const FAdaptiveMusicSongRule& Rule : DirectorConfig->SongRules) { CollectQueryTags(Rule.TagQuery); }
+		OutLines.Add(FString::Printf(TEXT("MUSIC component %s on %s: [%s]"), *Component->GetName(), *GetNameSafe(Component->GetOwner()),
+			*FString::Join(Names, TEXT(", "))));
 	}
-	if (Song)
-	{
-		for (const FAdaptiveMusicLayerRule& Rule : Song->LayerRules) { CollectQueryTags(Rule.TagQuery); }
-	}
-	FGameplayTagContainer RelevantPlayerTags;
-	for (const FGameplayTag& Tag : Context.Player.Tags)
-	{
-		if (Relevant.HasTag(Tag))
-		{
-			RelevantPlayerTags.AddTag(Tag);
-		}
-	}
-	OutLines.Add(FString::Printf(TEXT("MUSIC player tags: [%s]"), *RelevantPlayerTags.ToStringSimple()));
-
-	// Player values (all of them: there are few, and a value no rule reads is still useful to see).
-	FString PlayerValuesText;
-	for (const TPair<FGameplayTag, float>& Value : Context.Player.Values)
-	{
-		PlayerValuesText += FString::Printf(TEXT("%s=%.2f "), *Value.Key.ToString(), Value.Value);
-	}
-	OutLines.Add(FString::Printf(TEXT("MUSIC player values: [%s]"), *PlayerValuesText.TrimEnd()));
-
-	if (MixState.PendingSection.IsValid())
-	{
-		OutLines.Add(FString::Printf(TEXT("MUSIC section PENDING(%s): %s"),
-			*StaticEnum<EAdaptiveMusicQuantization>()->GetNameStringByValue(static_cast<int64>(MixState.PendingSectionQuantization)),
-			*MixState.PendingSection.ToString()));
-	}
+	OutLines.Add(FString::Printf(TEXT("MUSIC components idle: %d"), NumIdle));
+	OutLines.Add(FString::Printf(TEXT("MUSIC player tags: [%s]"), *LocalPlayerTags.ToStringSimple()));
 
 	// Layers.
 	if (Song)
@@ -842,17 +615,13 @@ void UAdaptiveMusicSubsystem::BuildDebugLines(TArray<FString>& OutLines) const
 			const FAdaptiveMusicLayerMixState& State = MixState.Layers[i];
 
 			const FString VariantName = Layer.Variants.IsValidIndex(State.VariantIndex) ? Layer.Variants[State.VariantIndex].VariantTag.ToString() : TEXT("-");
-			FString Line = FString::Printf(TEXT("MUSIC [%s] %s var=%s cutoff=%.0f gain=%.1fdB rules=[%s]"),
+			FString Line = FString::Printf(TEXT("MUSIC [%s] %s var=%s cutoff=%.0f gain=%.1fdB because=%s"),
 				*Layer.LayerTag.ToString(), State.bEnabled ? TEXT("ON ") : TEXT("off"), *VariantName,
-				State.CutoffHz, State.GainDb, *FString::Join(State.TouchedByRules, TEXT(",")));
+				State.CutoffHz, State.GainDb, *DescribeLayerCause(i));
 
 			if (State.SuppressedBy != INDEX_NONE && Song->Layers.IsValidIndex(State.SuppressedBy))
 			{
-				const FAdaptiveMusicLayer& Suppressor = Song->Layers[State.SuppressedBy];
-				const int32 SuppressorVariant = MixState.Layers[State.SuppressedBy].VariantIndex;
-				Line += FString::Printf(TEXT(" SUPPRESSED by %s(%s) %.0fdB"), *Suppressor.LayerTag.ToString(),
-					Suppressor.Variants.IsValidIndex(SuppressorVariant) ? *Suppressor.Variants[SuppressorVariant].VariantTag.ToString() : TEXT("-"),
-					State.SuppressGainDb);
+				Line += FString::Printf(TEXT(" SUPPRESSED by %s %.0fdB"), *Song->Layers[State.SuppressedBy].LayerTag.ToString(), State.SuppressGainDb);
 			}
 			if (PlaybackDebug.LayerPending.IsValidIndex(i) && PlaybackDebug.LayerPending[i])
 			{
@@ -885,58 +654,6 @@ void UAdaptiveMusicSubsystem::DrawDebug() const
 // ---------------------------------------------------------------------------------------------------------
 
 #if !UE_BUILD_SHIPPING
-
-static FGameplayTag ParseMusicTagArg(const TArray<FString>& Args)
-{
-	if (Args.IsEmpty())
-	{
-		UE_LOG(LogAdaptiveMusic, Warning, TEXT("Missing tag argument."));
-		return FGameplayTag();
-	}
-	const FGameplayTag Tag = FGameplayTag::RequestGameplayTag(FName(*Args[0]), /*ErrorIfNotFound=*/false);
-	if (!Tag.IsValid())
-	{
-		UE_LOG(LogAdaptiveMusic, Warning, TEXT("Unknown gameplay tag '%s'."), *Args[0]);
-	}
-	return Tag;
-}
-
-static FAutoConsoleCommandWithWorldAndArgs GAdaptiveMusicAddTagCmd(
-	TEXT("AdaptiveMusic.AddTag"),
-	TEXT("AdaptiveMusic.AddTag <Tag>: adds a local music context tag (counted)."),
-	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
-	{
-		if (UAdaptiveMusicSubsystem* Subsystem = UAdaptiveMusicSubsystem::Get(World))
-		{
-			Subsystem->AddContextTag(ParseMusicTagArg(Args));
-		}
-	}));
-
-static FAutoConsoleCommandWithWorldAndArgs GAdaptiveMusicRemoveTagCmd(
-	TEXT("AdaptiveMusic.RemoveTag"),
-	TEXT("AdaptiveMusic.RemoveTag <Tag>: removes one count of a local music context tag."),
-	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
-	{
-		if (UAdaptiveMusicSubsystem* Subsystem = UAdaptiveMusicSubsystem::Get(World))
-		{
-			Subsystem->RemoveContextTag(ParseMusicTagArg(Args));
-		}
-	}));
-
-static FAutoConsoleCommandWithWorldAndArgs GAdaptiveMusicSetFocusValueCmd(
-	TEXT("AdaptiveMusic.SetFocusValue"),
-	TEXT("AdaptiveMusic.SetFocusValue <Tag> <Float>: local override of a focus-side value (e.g. Music.Value.HealthPct 0.3)."),
-	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
-	{
-		if (UAdaptiveMusicSubsystem* Subsystem = UAdaptiveMusicSubsystem::Get(World))
-		{
-			const FGameplayTag Tag = ParseMusicTagArg(Args);
-			if (Tag.IsValid() && Args.Num() >= 2)
-			{
-				Subsystem->SetDebugFocusValue(Tag, FCString::Atof(*Args[1]));
-			}
-		}
-	}));
 
 static FAutoConsoleCommandWithWorldAndArgs GAdaptiveMusicDumpCmd(
 	TEXT("AdaptiveMusic.Dump"),

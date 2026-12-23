@@ -1,253 +1,184 @@
 # Adaptive Music
 
-Layered adaptive music for Unreal Engine 5.9, built on Harmonix. Gameplay pushes gameplay tags and values
-in; rules turn them into music changes that land on the beat.
+Layered adaptive music for Unreal Engine 5.9, built on Harmonix. Anything in the game that wants to change the music
+gets a **Music component** and says, in a list of entries, *when* it wants *what*: a song, some layers, a muffle.
+Changes land on the beat.
 
-## The model: a DJ table
+## Quick start
 
-- A **song** is a set of **stems** that all loop together, in sync, for as long as the song plays.
-- Stems are grouped into **layers** (Drums, Bass, Guitar, ...). Each layer has one or more **variants**
-  (different patterns of that instrument). A layer is on or off, plays exactly one variant at a time, and
-  has a low-pass cutoff and a gain trim.
-- **Rules** read the music context (gameplay tags and named float values) and change the mix: turn layers
-  on/off, swap variants (a gain crossfade, since every stem keeps running), filter, change gain, jump to
-  a **section** of the song, or switch to another song.
-- Changes are **quantized**: Immediate (default), next Beat, Bar, Phrase, or SectionEnd.
-- A **focus** (a boss) can take over the music for the players it is engaged with.
+1. **Enable the plugin** (Edit > Plugins > Audio > Adaptive Music) and restart.
+2. **Make a song.** Create an *Adaptive Music Song Definition* data asset: a MIDI tempo map, and one layer per
+   instrument (`Music.Layer.Drums`, `Music.Layer.Guitar`...) with its stem wave. Turn on **Start Enabled** for the
+   layers that always play. Right-click the song > **Generate Music MetaSound**.
+3. **Set the priorities.** Project Settings > Plugins > Adaptive Music > **Music States**, for example
+   `Music.State.Explore` 0, `Music.State.Combat` 75, `Music.State.Boss` 100.
+4. **Give the player a Music component.** Add *Music* to your PlayerController Blueprint and add an entry:
 
-Because every stem keeps playing, a layer that comes back is exactly in time, and a variant swap never
-restarts anything.
+   | Name | When | Song | State |
+   |---|---|---|---|
+   | Level music | Always | your song | Music.State.Explore |
 
-## Requirements
+   Press Play: the song plays.
+5. **React to the player.** Add more entries to the same component:
 
-- Unreal Engine 5.9.
-- The **Harmonix** and **Metasound** engine plugins (enabled automatically as dependencies; Harmonix is
-  Experimental).
-- No other dependencies: no Gameplay Ability System, no game framework requirements.
-- Music runs on clients only. On a dedicated server the subsystem stays inactive.
+   | Name | When | Tags | Asks for |
+   |---|---|---|---|
+   | Armed | Owner Has Tags | `Player.Weapon` | Layers: `Music.Layer.Guitar` |
+   | Hurt | Owner Has Tags | `Player.State.Hurt` | Effect: Muffle, 1000 Hz |
 
-## Setup
+   The tags come from the player's ability system if you use GAS (nothing else to do), or from **Add Music Tag** /
+   **Remove Music Tag** on the component if you don't.
+6. **Let enemies join in.** Give the enemy a Music component with an entry (When = Owner Has Tags `Enemy.Hunting`,
+   Song = your boss song, State = `Music.State.Boss`). When it engages a player, call **Add Music Target(player)**
+   on it; when it gives up, **Remove Music Target**. Its song wins over the level song (Boss 100 > Explore 0), and
+   the level song comes back when it stops asking.
+7. **See it.** Tools > **Music Overview** shows every Music component and entry in one table (live while playing).
+   Project Settings > Adaptive Music > **Show Music HUD** prints what the music does and why, in game.
 
-1. **Enable the plugin** (Edit > Plugins > Audio > Adaptive Music) and restart. Optionally pick the sound
-   class for music in **Project Settings > Plugins > Adaptive Music > Music Sound Class** (so your volume
-   settings apply).
-2. **Add `AdaptiveMusicPlayerComponent` to your PlayerController** Blueprint. This is where gameplay pushes
-   music tags and values.
-3. **Give the music a director config.** Create an *Adaptive Music Director Config* data asset (default song,
-   song rules, global layer rules), then either:
-   - add an `AdaptiveMusicDirectorComponent` to any actor in the level (or the GameState) and set its
-     Director Config, or
-   - call `SetDirectorConfig` on the Adaptive Music subsystem (`Get Adaptive Music Subsystem` node) from
-     Blueprint, e.g. in the GameMode or level Blueprint.
-4. **Author a song** (*Adaptive Music Song Definition* data asset): layers, variants, sections, tempo map.
-   Then right-click it in the Content Browser > **Generate Music MetaSound**. This builds `MSS_<SongName>`
-   next to the song. Write your rules in the director config (or in the song for song-only rules).
-5. **Push gameplay into the music** through the player component:
+## The model
 
-   | Gameplay event | Blueprint |
-   |---|---|
-   | Rifle equipped | `Get Component by Class (AdaptiveMusicPlayerComponent)` > `Add Music Tag (Equipment.Weapon.Rifle)` |
-   | Rifle unequipped | `... > Remove Music Tag (Equipment.Weapon.Rifle)` |
-   | Health changed | `... > Set Music Value (Music.Value.HealthPct, Health / MaxHealth)` |
-   | Player respawned | `... > Clear Music Value (Music.Value.HealthPct)` (optional) |
+- A **song** is a set of **stems** that loop together, in sync, for as long as the song plays. Stems are grouped
+  into **layers** (Drums, Bass, Guitar...). A layer is on or off and plays one **variant** (a stem) at a time.
+  Every stem keeps running, so a layer that comes back is exactly in time.
+- **Songs are purely musical.** They hold no gameplay logic: which song plays and which layers are on is decided by
+  Music components.
+- A **Music component** can sit on any actor: the player controller or pawn (level music, weapon layers, hurt
+  muffle), an enemy, a weapon, a trigger box. It has a list of **entries**; every entry that applies adds its
+  request (they add up, nothing is exclusive).
+- **Song choice:** of all the entries that apply and ask for a song, the highest priority wins (from its Music
+  State, or the entry's own priority). Ties go to the most recent. When the winner stops asking, the next one plays
+  again.
+- **Mix:** on top of the playing song's defaults, every applying entry turns on its layers and applies its effect.
+  Layers the song doesn't have are ignored. Muffles take the lowest cutoff, volume changes add up.
 
-   Tags are **counted**: two `Add Music Tag` calls need two `Remove Music Tag` calls. You can call these on the
-   owning client (applied locally) or on the server (replicated to the owning client only), so push from
-   wherever the event happens.
+## Music components
 
-Bosses: see [Focus (bosses)](#focus-bosses). Advanced pull-based input: see [Context sources](#context-sources-advanced).
+### Who it plays for
+
+- A **player's own things** play for that player automatically: the player controller, the pawn, the player state,
+  and anything owned by them (a picked-up weapon whose owner is the pawn).
+- **Anything else** plays for the players added with **Add Music Target** (a pawn, controller or player state):
+  an enemy when it engages a player, a hallway's trigger box on overlap. **Remove Music Target** /
+  **Clear Music Targets** undo it.
+- With nobody to play for, a component does nothing.
+
+### Entries
+
+Each entry is "when -> ask":
+
+| When | |
+|---|---|
+| **When** | **Always**; **Owner Has Tags** (any of **Tags**; a parent tag such as `Player.Weapon` matches its children); or **Manual** (between **Activate Music** and **Deactivate Music**) |
+| **Blocked By Tags** | Never applies while the owner has any of these, e.g. "Hunting but not Enraged" |
+| **Attribute Checks** | GAS attributes of the owner, e.g. `Health < 0.3` of `MaxHealth` (all must hold) |
+| **Only In Levels** | Only in these maps |
+| **Hold For** | Keeps applying this many seconds after its conditions stop (0 = off). Stops music flickering when a tag drops for a moment, e.g. an enemy that loses sight of the player |
+
+| Ask | |
+|---|---|
+| **Song** + **State** | Song to ask for and its Music State (priority). Optional **Priority** and **Transition** overrides |
+| **Layers** | Layers to turn on in whatever song plays |
+| **Layers Off** | Layers to turn off, even if another entry or the song turns them on (off wins) |
+| **Variants** | Layer + Variant pairs: play that variant of the layer instead of its default, e.g. `Guitar: PalmMuted` while crouched. Doesn't turn the layer on. When two entries pick variants for one layer, the higher priority entry wins, then the most recent |
+| **Go To Section** | Jump to this section once, when the entry starts applying (or when a song with that section starts while it applies). Nothing happens if that section is already playing |
+| **Effect** | **Muffle** (low-pass cutoff in Hz) and/or **Gain dB**, optionally only on some layers |
+| **Only In Songs** | Layers, Layers Off, Variants, Go To Section and Effect only while one of these songs plays |
+| **Quantization**, **Fade Time** | When these changes land (Beat by default; Immediate, Bar, Phrase, Section End). For a Go To Section entry, Bar usually sounds best |
+
+**Name** each entry: the music HUD and log say "GT_HeavyGuitars added because Player has Player.Weapon.Pistol
+(Armed)".
+
+### Where the tags come from
+
+The owner's tags are read every **Check Interval** (0.1 s):
+- from any component that owns gameplay tags (an **ability system component**) on the owner;
+- for a pawn, also from its player state; for a controller, also from its pawn and player state;
+- plus the tags added with **Add Music Tag** on the component (counted: every Add needs a Remove).
+
+So with GAS there's no music code: put loose tags (or tags granted by effects and abilities) on the ability system,
+and the entries read them. Without GAS, push tags with Add Music Tag / Remove Music Tag. A pawn that pushes into its
+controller's component must remove its tags when it dies, because the controller outlives it.
+
+### Multiplayer
+
+- Music plays on each client, for its own player. Dedicated servers skip it; listen servers play it for the host.
+- A player's own things are evaluated on that player's machine. Everything else is evaluated on the **server**
+  (where its tags and attributes are reliable), and only the result replicates. Call Add Music Target, Add Music
+  Tag and Activate Music on the server for those.
+- Targets replicate, so each client knows which enemies are after its player and hears only those.
 
 ## Songs
 
 An *Adaptive Music Song Definition* contains:
 
-- **Tempo Map**: a Harmonix MIDI file asset that provides tempo and time signature (tempo changes and mixed
-  meters are supported, e.g. 7/4 + 6/4). Export one from your DAW with the song's tempo track. The MetaSound
-  generator currently **requires** a tempo map. `Bpm` / `BeatsPerBar` / `BeatType` are only used to describe
-  the song.
-- **Layers**: `LayerTag` (e.g. `Music.Layer.Drums`), `Variants`, `bStartEnabled`, `DefaultVariant`,
-  `DefaultCutoffHz`, `DefaultGainDb`, `LockTags`.
-- **Variants**: `VariantTag` (e.g. `Music.Variant.A`), `Wave`, `GainDb`, and optional **suppression**:
-  `SuppressLayers` + `SuppressGainDb`. While this variant is audible, the listed layers are muted (or ducked
-  by that many dB). Example: a heavy guitar stem with drums baked in suppresses the Drums layer. When the
-  guitar stops, the drums come back exactly where they would be.
-- **Sections**: `SectionTag`, `StartBar` (1-based), `LengthBars`, `bLoop`, `NextSection`. A looping section
-  repeats until a rule jumps elsewhere; a non-looping one continues into `NextSection`. `StartSection` picks
-  where the song starts. Sections are always defined here (MIDI markers are not read).
-- **Driver**: `Player` (player-side rules drive the song) or `Focus` (a boss owns it, see below).
-- `LayerRules` (rules that only apply while this song plays), `bIgnoreGlobalRules`, `TransitionIn` (how the
-  song starts when it becomes the current one), `VolumeDb`, `BarsPerPhrase` (for Phrase quantization).
+- **Tempo Map**: a Harmonix MIDI file with the song's tempo and time signature (tempo changes and mixed meters
+  work). Required by the MetaSound generator. Bpm / Beats Per Bar / Beat Type only describe the song.
+- **Layers**: Layer Tag, Variants, Start Enabled, Default Variant, Default Cutoff Hz, Default Gain dB.
+- **Variants**: Variant Tag, Wave, Gain dB, and optional **suppression**: while this variant plays, Suppress Layers
+  are muted (or ducked by Suppress Gain dB). Example: a guitar stem with drums baked in suppresses the Drums layer.
+- **Sections**: Section Tag, Start Bar (1-based), Length Bars, Loop, Next Section. **Start Section** picks where the
+  song starts.
+- **Transition In**: how the song starts when it becomes the current one: Quantization, Fade Out / Fade In time,
+  Start Options (**From Start**, **Resume** where it was last left, a **Section**, or a **Bar**).
+  Resume Snap says where a resumed song comes back in: **Section** (default) = the start of the section it was
+  last in, or the start of the song if it has no sections; **Bar** = the start of the bar it was last in (in the
+  last 2 bars of a looping section, the start of that section, so it doesn't play a few seconds and jump back).
+- **Start Stinger** / **Finish Stinger** (optional): a one-shot sound when the song starts, or when it ends and a
+  lower-priority song (or silence) takes over. **Wait For Stinger** delays the next song by the stinger's length
+  (from its tempo map MIDI, else the sound's duration), so a lead-in lands on the downbeat.
+- Volume dB, Bars Per Phrase (for Phrase quantization).
 
-**Stems.** All stems of a song must have the **same length** and be **loop-aligned** to the tempo map (export
-them from the same DAW range, starting at bar 1). Every stem decodes continuously, so validation warns above
-48 stems per song (Project Settings > Plugins > Adaptive Music > Stem Warning Threshold). Consider
-`Loading Behavior = Retain On Load` (or Prime On Load) on stems so seeks never hit a cold decoder.
+**Stems** must all have the same length and be loop-aligned to the tempo map (export them from the same DAW range,
+starting at bar 1). Validation warns above **Stem Warning Threshold** stems (48). `Loading Behavior = Retain On
+Load` on stems avoids cold decoders.
 
-**Regenerate after changes.** The generated MetaSound is a build product of the song's stems and tempo map.
-After changing layers, variants, waves or the tempo map, right-click the song > **Generate Music MetaSound**
-(skips songs that are up to date) or **Force Regenerate Music MetaSound**. **Tools > Adaptive Music >
-Regenerate All Songs** does every song in the project (the entry is in the Level Editor's Tools menu, near the
-bottom). From code or Python: `UAdaptiveMusicEditorLibrary::GenerateSongMetaSound(Song, bForce, OutMessage)`.
-Data validation warns "MetaSound out of date" when a song needs regenerating.
+**Regenerate after changes.** The generated MetaSound (`MSS_<Song>`, next to the song) is built from the stems and
+tempo map. After changing layers, variants, waves or the tempo map: right-click the song > **Generate Music
+MetaSound** (skips songs that are up to date) or **Force Regenerate**; **Tools > Adaptive Music > Regenerate All
+Songs** does every song. Data validation warns "MetaSound out of date".
 
-## Rules
+## Music Overview (editor)
 
-Layer rules live in the director config (`GlobalLayerRules`, any song) or in a song (`LayerRules`). A rule:
+**Tools > Music Overview**: every Music component in one table, one row per entry (When, Song, Priority, Layers,
+Effect). Select a row to edit its component on the right.
+- **Global**: every Blueprint in the project with a Music component. Edits change the Blueprint.
+- **Level**: the actors in the open level; while playing, the running game, live: which entries apply now (**ON**),
+  whose song wins, who each plays for. **Apply to Blueprint** copies an instance's entries to its Blueprint, so
+  tuning done while playing can be kept.
+- **Music States** (collapsed at the top) edits the priority table.
 
-- **Matches** on a `TagQuery` plus optional `ValueConditions` (`Music.Value.HealthPct <= 0.4`), read from one
-  **Side**: `Player` (the local player's tags/values) or `Focus` (the engaged boss's tags/values).
-- **Acts** through `Actions`: each targets layers (`TargetLayers`) and overrides any of Enabled, Variant,
-  CutoffHz, GainDb. One rule can change several layers at once ("layer sets"). `GoToSection` jumps to a
-  section.
-- **When**: `Quantization` (Immediate, Beat, Bar, Phrase, SectionEnd) and `FadeTime`. Immediate with a fade
-  of 0 is a hard "radio station" cut (a tiny ramp avoids clicks).
-- **Priority**: higher wins per property when rules conflict.
-- `ReleaseDelay`: keep applying for N seconds after it stops matching (no flicker).
-- `bLatch`: once matched, stays applied for as long as the song plays (a boss fight never backs off).
-- `bAlwaysApply`: a player-side rule that still applies in a focus-driven song (e.g. "player dead -> muffle").
-- **Locks**: a layer's `LockTags` (`Music.Lock.Enable/Variant/Filter/Gain/Suppress`, or `Music.Lock` for all)
-  stop rules from changing that property. A layer rule authored inside that song with `bIgnoreLocks` may
-  still change it (global rules never can).
+## Debugging
 
-**Song rules** (director config `SongRules`) pick which song plays: when a rule matches, its `Song` becomes a
-candidate with the rule's `Priority`, using the song's `TransitionIn` or the rule's own transition. The
-candidates are: the engaged focus's song, matching song rules, and overrides pushed from code
-(`PushSongOverride` / `PopSongOverride`). The highest priority wins (newest on ties); with no candidate the
-director's `DefaultSong` plays (started with `DefaultSongStart`).
-
-**Transitions and start options.** A transition has `Quantization`, `FadeOutTime`, `FadeInTime`, an optional
-one-shot `Stinger`, and `StartOptions`: `FromStart`, `Resume` (continue where this song was last left, optional
-snap to Bar or Section, forgotten after `ResumeExpireSeconds`, else `FallbackMode`), `Section`, or `Bar`.
-
-## Focus (bosses)
-
-Add `AdaptiveMusicFocusComponent` to the boss. Set `Priority`, optionally a `Song` (with `Driver = Focus`)
-and its `Transition`. On the **server**:
-
-- `SetEngaged(PlayerState, true/false)` when the boss notices / loses a player, or `SetEngageEveryone(true)`
-  for arena bosses.
-- `AddFocusTag` / `RemoveFocusTag` / `SetFocusTags` for phases and attacks (`Boss.Phase.2`,
-  `Boss.Attack.Slam`). `RemoveFocusTagsMatching(Boss.Phase)` clears a whole group before adding the next
-  phase; `Get Focus Tags` (BlueprintPure) reads the current set.
-- `SetValue(Music.Value.HealthPct, Health / MaxHealth)`, `SetValue(Music.Value.ShieldPct, ...)`.
-
-All of this replicates. Each client uses the highest-priority focus engaged with its own player. In a
-focus-driven song, Focus-side rules drive the music and player-side rules are ignored unless they are
-`bAlwaysApply`. When the focus disengages (or is destroyed), the music falls back to the song rules / default
-song; use `StartOptions = Resume` on the way back to pick up where the level music left off.
-
-The focus component has no health code of its own: feed it values from your health system (a subclass or a
-few Blueprint nodes).
-
-## Multiplayer
-
-- Music is evaluated and played on each **client** for its own local player. Dedicated servers skip music;
-  listen servers play it for the host.
-- Player component calls made on the **server** replicate to the owning client only; calls on the owning
-  client stay local. Either way the client's music sees them.
-- Focus components replicate their engaged players, tags and values to everyone.
-- Anything else the rules read must reach the client: tags that only exist on the server (for example
-  server-only ability tags) need to be pushed through the player component or the focus component.
-
-## Context sources (advanced)
-
-If pushing is awkward (you already have the state somewhere and want the music to read it), write a **context
-source**: subclass `UAdaptiveMusicContextSource` (C++ or Blueprint) and implement:
-
-- `GatherPlayerContext(PlayerController, Builder)`: add tags with `Builder.AddTag(s)`. Called when the
-  context is dirty and at least every 0.25 s. Call `MarkContextDirty()` when your state changes to react on
-  the next tick.
-- `GatherPlayerValues(PlayerController, Builder)`: `Builder.SetValue(...)`. Called every tick.
-
-List the class in **Project Settings > Plugins > Adaptive Music > Context Sources** (one instance per world
-on clients), or register an instance at runtime with `UAdaptiveMusicSubsystem::RegisterContextSource`.
-Values pushed through the player component win over values from sources.
-
-## GAS projects
-
-The plugin does not depend on the Gameplay Ability System. To let rules see the local player's ability system
-tags (`Status.Crouching`, `Status.Dead`, ...), add a small context source in your game module (add
-`GameplayAbilities` to its Build.cs dependencies):
-
-```cpp
-// MyMusicContextSource_ASC.h
-#pragma once
-#include "AdaptiveMusicContextSource.h"
-#include "MyMusicContextSource_ASC.generated.h"
-
-class UAbilitySystemComponent;
-
-UCLASS()
-class UMyMusicContextSource_ASC : public UAdaptiveMusicContextSource
-{
-	GENERATED_BODY()
-public:
-	virtual void GatherPlayerContext_Implementation(APlayerController* PC, FAdaptiveMusicContextBuilder& Builder) override;
-	virtual void Deinitialize() override;
-private:
-	void OnTagChanged(const FGameplayTag Tag, int32 NewCount) { MarkContextDirty(); }
-	TWeakObjectPtr<UAbilitySystemComponent> BoundASC;
-	FDelegateHandle Handle;
-};
-
-// MyMusicContextSource_ASC.cpp
-#include "MyMusicContextSource_ASC.h"
-#include "AbilitySystemGlobals.h"
-#include "AbilitySystemComponent.h"
-#include "GameFramework/PlayerController.h"
-#include "GameFramework/PlayerState.h"
-
-void UMyMusicContextSource_ASC::GatherPlayerContext_Implementation(APlayerController* PC, FAdaptiveMusicContextBuilder& Builder)
-{
-	// Use PC->GetPawn() instead if your ASC lives on the pawn.
-	UAbilitySystemComponent* ASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(PC ? PC->PlayerState.Get() : nullptr);
-	if (BoundASC.Get() != ASC)
-	{
-		if (UAbilitySystemComponent* Old = BoundASC.Get()) { Old->RegisterGenericGameplayTagEvent().Remove(Handle); }
-		BoundASC = ASC;
-		Handle = ASC ? ASC->RegisterGenericGameplayTagEvent().AddUObject(this, &ThisClass::OnTagChanged) : FDelegateHandle();
-	}
-	if (ASC)
-	{
-		Builder.AddTags(ASC->GetOwnedGameplayTags());
-	}
-}
-
-void UMyMusicContextSource_ASC::Deinitialize()
-{
-	if (UAbilitySystemComponent* ASC = BoundASC.Get()) { ASC->RegisterGenericGameplayTagEvent().Remove(Handle); }
-	BoundASC.Reset();
-	Super::Deinitialize();
-}
-```
-
-Then list `MyMusicContextSource_ASC` under Context Sources. Remember that with Mixed replication, loose tags
-(e.g. on server-run AI) do not reach other clients: drive bosses through the focus component.
-
-## Console commands
-
-| Command | What it does |
+| | |
 |---|---|
-| `AdaptiveMusic.Debug 1` | On-screen debug: song, section, bar/beat, each layer's state and the rules touching it. |
-| `AdaptiveMusic.Dump` | Logs the same state once (category `LogAdaptiveMusic`). |
-| `AdaptiveMusic.AddTag <Tag>` / `AdaptiveMusic.RemoveTag <Tag>` | Adds / removes a local player-side tag (counted). |
-| `AdaptiveMusic.SetFocusValue <Tag> <Float>` | Local override of a focus-side value, e.g. `Music.Value.HealthPct 0.3`. |
+| **Music HUD** | Project Settings > Adaptive Music > Debug > **Show Music HUD**, or `AdaptiveMusic.HUD 1/0` (-1 = back to the setting). A short feed in the top-right corner: "BossTheme plays because Ogre has Enemy.Hunting (Fighting), Boss, priority 100". Tune it in a Widget Blueprint child of `AdaptiveMusicHUDWidget` (Max Lines, Line Lifetime, Font Size, Show Detail Lines) set as **Music HUD Widget Class**. |
+| `AdaptiveMusic.Debug 1` | On-screen state: song, section, bar.beat, active Music components and entries, player tags, each layer and why it's on. |
+| `AdaptiveMusic.Dump` | Logs the same once (`LogAdaptiveMusic`). |
+| Delegates | On the subsystem (`Get Adaptive Music Subsystem`): **On Music Event** (every log line, with kind and text), **On Music Status Changed** (full snapshot, at most once per tick), On Song Changed, On Section Changed. **Get Music Status** / **Get Recent Music Events** on demand. |
 
-The debug display only lists player tags that some rule actually uses.
+## Project settings
+
+Project Settings > Plugins > Adaptive Music: **Music States** (priorities), **Music Sound Class** (so your volume
+settings apply), **Level Change Grace Seconds** (3 s: the old song keeps playing while the next level's Music
+components load; then, with no request, it fades out), **Stem Warning Threshold**, **Show Music HUD**, **Music HUD
+Widget Class**.
+
+## Requirements
+
+- Unreal Engine 5.9; the **Harmonix**, **Metasound** and **GameplayAbilities** plugins (enabled as dependencies).
+  GAS is only *used* if your actors have ability systems; tags pushed with Add Music Tag work without it.
 
 ## Troubleshooting
 
-- **Nothing plays.** No director config: check the log for `Director config set: ...` (a director component in
-  the level, or a `SetDirectorConfig` call). No `DefaultSong` and no song rule matches. On a dedicated server
-  music is off by design (`Music subsystem inactive`).
-- **"MetaSound out of date" / silence after editing a song.** Regenerate it (right-click > Generate Music
-  MetaSound, or Tools > Adaptive Music > Regenerate All Songs).
-- **Generation fails with "no TempoMap".** Assign a MIDI tempo map; songs without one are not supported by the
-  generator yet.
-- **A rule never fires.** `AdaptiveMusic.Dump` shows the player tags (only those used by rules), player values,
-  and per layer the rules that touched it. Check the rule's Side, the song's Driver (player rules are ignored in
-  a Focus-driven song unless `bAlwaysApply`), locks on the layer, and that the tag actually reaches the client.
-- **Tags from the plugin's tag list are missing.** The plugin registers `Config/Tags/AdaptiveMusic.ini` at
-  startup; make sure the plugin is enabled (not only present on disk).
-- **Stems drift or click at the loop point.** Stems must be the same length as the tempo map's loop and
-  aligned to bar 1.
+- **Nothing plays.** No Music component asks for a song for your player: check that the player controller (or pawn)
+  has an entry with a Song that applies. **Music Overview > Level** while playing shows which entries are ON. On a
+  dedicated server music is off by design.
+- **An enemy's entries never apply.** It has no target: call Add Music Target with the player it engages (on the
+  server). Music Overview shows "Plays for: nobody".
+- **A tag entry never applies.** The tag must be on the owner (its ability system, or Add Music Tag on this
+  component), and for server-evaluated components it must exist on the server. The Music HUD with Show Detail Lines
+  lists player tag changes.
+- **"MetaSound out of date" / silence after editing a song.** Regenerate it.
+- **Stems drift or click at the loop point.** Stems must be as long as the tempo map's loop and aligned to bar 1.
+- **A Variants or Go To Section ask does nothing.** The current song has no such variant on that layer, or no such
+  section. Variants only change what an enabled layer plays.

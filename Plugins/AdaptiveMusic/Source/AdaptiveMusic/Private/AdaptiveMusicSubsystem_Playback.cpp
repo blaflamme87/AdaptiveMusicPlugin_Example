@@ -46,6 +46,8 @@ namespace AdaptiveMusicPlayback
 	constexpr float MinFadeSeconds = 0.01f;
 	constexpr float SilenceDb = -80.0f;
 	constexpr double FailedStartRetrySeconds = 5.0;
+	/** A resume this close to the end of a looping section (bars left, counting the resumed bar) starts the section over. */
+	constexpr int32 MinResumeBarsLeft = 2;
 }
 
 bool UAdaptiveMusicSubsystem::FBoundaries::IsDue(EAdaptiveMusicQuantization Quantization) const
@@ -513,9 +515,17 @@ int32 UAdaptiveMusicSubsystem::ResolveStartBar(const UAdaptiveMusicSongDefinitio
 		{
 			// Only bar-granular seeks exist (SeekBar), so "exact" resumes at the start of the remembered bar.
 			int32 Bar = FMath::Max(1, Remembered->Bar);
-			if (Options.ResumeSnap == EAdaptiveMusicResumeSnap::Section)
+			const FAdaptiveMusicSection* Section = Song.BarToSection(Bar);
+			if (!Section && Options.ResumeSnap == EAdaptiveMusicResumeSnap::Section)
 			{
-				if (const FAdaptiveMusicSection* Section = Song.BarToSection(Bar))
+				Bar = 1;	// no section to go back to: the start of the song
+			}
+			else if (Section)
+			{
+				// Resuming in the last bars of a looping section plays a few seconds and then loops back to the
+				// section's first bar, which sounds like the music restarted. Start at the first bar right away.
+				const int32 BarsLeft = Section->StartBar + Section->LengthBars - Bar;
+				if (Options.ResumeSnap == EAdaptiveMusicResumeSnap::Section || (Section->bLoop && BarsLeft <= AdaptiveMusicPlayback::MinResumeBarsLeft))
 				{
 					Bar = Section->StartBar;
 				}

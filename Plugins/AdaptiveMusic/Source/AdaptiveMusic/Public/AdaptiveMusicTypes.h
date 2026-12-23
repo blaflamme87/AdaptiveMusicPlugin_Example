@@ -26,24 +26,7 @@ enum class EAdaptiveMusicQuantization : uint8
 	SectionEnd
 };
 
-/** Which side of the music context a rule reads. */
-UENUM(BlueprintType)
-enum class EAdaptiveMusicRuleSide : uint8
-{
-	/** Local player's tags and values: player component pushes, context sources, local context tags. */
-	Player,
-	/** The highest-priority UAdaptiveMusicFocusComponent engaged with the local player. */
-	Focus
-};
-
-/** Which side owns a song's layer rules. */
-UENUM(BlueprintType)
-enum class EAdaptiveMusicDriver : uint8
-{
-	Player,
-	Focus
-};
-
+/** How an attribute check compares. */
 UENUM(BlueprintType)
 enum class EAdaptiveMusicCompare : uint8
 {
@@ -79,24 +62,8 @@ enum class EAdaptiveMusicResumeSnap : uint8
 	None,
 	/** Resume at the start of the remembered bar. */
 	Bar,
-	/** Resume at the start of the section the remembered bar is in (bar 1 if the bar is in no section). */
+	/** Resume at the start of the section the remembered bar is in (the start of the song if the bar is in no section). The default. */
 	Section
-};
-
-/** Compares one named music value (e.g. Music.Value.HealthPct) read from the rule's side. */
-USTRUCT(BlueprintType)
-struct FAdaptiveMusicValueCondition
-{
-	GENERATED_BODY()
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Music", meta = (Categories = "Music.Value"))
-	FGameplayTag Value;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Music")
-	EAdaptiveMusicCompare Compare = EAdaptiveMusicCompare::Less;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Music")
-	float Threshold = 0.5f;
 };
 
 /** One stem: a riff/pattern of a layer's instrument. */
@@ -146,10 +113,6 @@ struct FAdaptiveMusicLayer
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Music")
 	float DefaultGainDb = 0.0f;
-
-	/** Locks this layer holds (e.g. Music.Lock.Variant: rules can't change its variant). */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Music", meta = (Categories = "Music.Lock"))
-	FGameplayTagContainer LockTags;
 };
 
 /** A named bar range of the song. Bars are 1-based (this matches the MetaSound SeekBar input). */
@@ -173,41 +136,6 @@ struct FAdaptiveMusicSection
 	/** Where to go when a non-looping section ends. Empty = continue linearly. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Music", meta = (Categories = "Music.Section"))
 	FGameplayTag NextSection;
-};
-
-/** What a rule does to some layers. Only fields whose override flag is set are applied. */
-USTRUCT(BlueprintType)
-struct FAdaptiveMusicLayerAction
-{
-	GENERATED_BODY()
-
-	/** Layers affected. Empty = all. Parent tags are allowed. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Music", meta = (Categories = "Music.Layer"))
-	FGameplayTagContainer TargetLayers;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Music", meta = (InlineEditConditionToggle))
-	bool bOverride_Enabled = false;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Music", meta = (EditCondition = "bOverride_Enabled"))
-	bool bEnabled = true;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Music", meta = (InlineEditConditionToggle))
-	bool bOverride_Variant = false;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Music", meta = (EditCondition = "bOverride_Variant", Categories = "Music.Variant"))
-	FGameplayTag Variant;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Music", meta = (InlineEditConditionToggle))
-	bool bOverride_CutoffHz = false;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Music", meta = (EditCondition = "bOverride_CutoffHz", ClampMin = "20.0", ClampMax = "20000.0"))
-	float CutoffHz = 20000.0f;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Music", meta = (InlineEditConditionToggle))
-	bool bOverride_GainDb = false;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Music", meta = (EditCondition = "bOverride_GainDb"))
-	float GainDb = 0.0f;
 };
 
 /** Where in a song playback starts. */
@@ -242,12 +170,13 @@ struct FAdaptiveMusicStartOptions
 	int32 Bar = 1;
 
 	/**
-	 * Resume only. How the remembered position is rounded back: None/Bar resume at the start of the remembered bar,
-	 * Section goes back to the start of the section that bar is in (musically cleaner re-entry).
+	 * Resume only. How the remembered position is rounded back. Section (default) goes back to the start of the
+	 * section that bar is in, or to the start of the song if the song has no sections there. None/Bar resume at the
+	 * start of the remembered bar (in the last 2 bars of a looping section, at the start of that section).
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Music",
 		meta = (EditCondition = "Mode == EAdaptiveMusicStartMode::Resume", EditConditionHides))
-	EAdaptiveMusicResumeSnap ResumeSnap = EAdaptiveMusicResumeSnap::None;
+	EAdaptiveMusicResumeSnap ResumeSnap = EAdaptiveMusicResumeSnap::Section;
 
 	/**
 	 * Resume only. How long (seconds) after the song stopped its remembered position is still used. If the song
@@ -316,7 +245,11 @@ enum class EAdaptiveMusicEventKind : uint8
 	/** A Music component turned on or off, or changed mode. */
 	Request,
 	/** Detail, e.g. where a song started (from the top / resumed at bar N) or a stinger wait. */
-	Info
+	Info,
+	/** A layer switched to another variant (another riff of the same instrument). */
+	Variant,
+	/** A jump to a section of the song was asked for (Go To Section). */
+	Section
 };
 
 /** One line of the music log: what changed and why. */
@@ -360,97 +293,7 @@ struct FAdaptiveMusicTransition
 	FAdaptiveMusicStartOptions StartOptions;
 };
 
-/** Changes layers while its conditions hold. */
-USTRUCT(BlueprintType)
-struct FAdaptiveMusicLayerRule
-{
-	GENERATED_BODY()
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Music")
-	FString DebugName;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Music")
-	EAdaptiveMusicRuleSide Side = EAdaptiveMusicRuleSide::Player;
-
-	/** Empty = always true. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Music")
-	FGameplayTagQuery TagQuery;
-
-	/** All must hold (AND). */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Music")
-	TArray<FAdaptiveMusicValueCondition> ValueConditions;
-
-	/** Higher wins when rules touch the same field. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Music")
-	int32 Priority = 0;
-
-	/** Several actions = a "layer set". */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Music")
-	TArray<FAdaptiveMusicLayerAction> Actions;
-
-	/** Optional section jump while this rule is active. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Music", meta = (Categories = "Music.Section"))
-	FGameplayTag GoToSection;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Music")
-	EAdaptiveMusicQuantization Quantization = EAdaptiveMusicQuantization::Immediate;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Music", meta = (ClampMin = "0.0"))
-	float FadeTime = 0.5f;
-
-	/** Seconds the rule stays active after its conditions stop holding. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Music", meta = (ClampMin = "0.0"))
-	float ReleaseDelay = 0.0f;
-
-	/** Once active, stays active until the song changes. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Music")
-	bool bLatch = false;
-
-	/** Applies even in a song whose Driver doesn't match Side. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Music")
-	bool bAlwaysApply = false;
-
-	/** Only honoured for rules authored inside a song. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Music")
-	bool bIgnoreLocks = false;
-};
-
-/** Switches to another song while its conditions hold. */
-USTRUCT(BlueprintType)
-struct FAdaptiveMusicSongRule
-{
-	GENERATED_BODY()
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Music")
-	FString DebugName;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Music")
-	EAdaptiveMusicRuleSide Side = EAdaptiveMusicRuleSide::Player;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Music")
-	FGameplayTagQuery TagQuery;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Music")
-	TArray<FAdaptiveMusicValueCondition> ValueConditions;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Music")
-	int32 Priority = 0;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Music")
-	TObjectPtr<UAdaptiveMusicSongDefinition> Song = nullptr;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Music", meta = (ClampMin = "0.0"))
-	float ReleaseDelay = 0.0f;
-
-	/** Use Transition instead of the target song's TransitionIn. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Music", meta = (InlineEditConditionToggle))
-	bool bOverrideTransition = false;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Music", meta = (EditCondition = "bOverrideTransition"))
-	FAdaptiveMusicTransition Transition;
-};
-
-/** Evaluated state of one layer (runtime only, produced by the rule evaluator). */
+/** Evaluated state of one layer (runtime only, built from the song defaults and the Music components' requests). */
 USTRUCT(BlueprintType)
 struct FAdaptiveMusicLayerMixState
 {
@@ -477,16 +320,12 @@ struct FAdaptiveMusicLayerMixState
 	UPROPERTY(BlueprintReadOnly, Category = "Music")
 	int32 SuppressedBy = INDEX_NONE;
 
-	/** Quantization/FadeTime of the rule that last changed this layer. */
+	/** Quantization/FadeTime of the request that last changed this layer. */
 	UPROPERTY(BlueprintReadOnly, Category = "Music")
 	EAdaptiveMusicQuantization Quantization = EAdaptiveMusicQuantization::Immediate;
 
 	UPROPERTY(BlueprintReadOnly, Category = "Music")
 	float FadeTime = 0.5f;
-
-	/** DebugNames of the rules that touched this layer. */
-	UPROPERTY(BlueprintReadOnly, Category = "Music")
-	TArray<FString> TouchedByRules;
 };
 
 /** Evaluated state of a whole song (runtime only). */
@@ -499,11 +338,11 @@ struct FAdaptiveMusicMixState
 	UPROPERTY(BlueprintReadOnly, Category = "Music")
 	TArray<FAdaptiveMusicLayerMixState> Layers;
 
-	/** Section a rule asked to jump to, if any. */
+	/** Section to jump to, if any (the newest Go To Section of an entry that applies). */
 	UPROPERTY(BlueprintReadOnly, Category = "Music")
 	FGameplayTag PendingSection;
 
-	/** Quantization/FadeTime of the rule that requested PendingSection. */
+	/** Quantization of the PendingSection jump. */
 	UPROPERTY(BlueprintReadOnly, Category = "Music")
 	EAdaptiveMusicQuantization PendingSectionQuantization = EAdaptiveMusicQuantization::Immediate;
 };

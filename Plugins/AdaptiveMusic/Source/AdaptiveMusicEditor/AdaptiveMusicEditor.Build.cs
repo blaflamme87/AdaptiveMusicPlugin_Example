@@ -33,6 +33,10 @@ public class AdaptiveMusicEditor : ModuleRules
 				"MetasoundGraphCore",
 				"MetasoundEditor",		// UMetaSoundEditorSubsystem::BuildToAsset / FindOrRegisterHighestClass / SetNodeLocation
 				"HarmonixMidi",			// UMidiFile (song tempo map -> MIDI Player "MIDI File" pin)
+				"GameplayAbilities",	// Music Overview: FGameplayAttribute names
+				"InputCore",
+				"PropertyEditor",		// Music Overview: details panels
+				"WorkspaceMenuStructure",	// Music Overview: Window > Tools entry
 			});
 	}
 }

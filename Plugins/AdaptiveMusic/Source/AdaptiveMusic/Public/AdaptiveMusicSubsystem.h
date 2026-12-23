@@ -4,7 +4,6 @@
 #pragma once
 
 #include "AdaptiveMusicPlayer.h"
-#include "AdaptiveMusicRuleEvaluator.h"
 #include "AdaptiveMusicTypes.h"
 #include "GameplayTagContainer.h"
 #include "Subsystems/GameInstanceSubsystem.h"
@@ -16,10 +15,6 @@ class AActor;
 class APlayerController;
 class APlayerState;
 class UAdaptiveMusicComponent;
-class UAdaptiveMusicContextSource;
-class UAdaptiveMusicDirectorConfig;
-class UAdaptiveMusicFocusComponent;
-class UAdaptiveMusicPlayerComponent;
 class UAdaptiveMusicSongDefinition;
 class USoundBase;
 class UAudioComponent;
@@ -28,28 +23,6 @@ struct FAdaptiveMusicStinger;
 class USoundClass;
 
 ADAPTIVEMUSIC_API DECLARE_LOG_CATEGORY_EXTERN(LogAdaptiveMusic, Log, All);
-
-/** A song override pushed from gameplay (e.g. a cutscene or a scripted event). */
-USTRUCT()
-struct FAdaptiveMusicSongOverride
-{
-	GENERATED_BODY()
-
-	UPROPERTY()
-	int32 Handle = INDEX_NONE;
-
-	UPROPERTY()
-	TObjectPtr<UAdaptiveMusicSongDefinition> Song = nullptr;
-
-	UPROPERTY()
-	int32 Priority = 0;
-
-	UPROPERTY()
-	FAdaptiveMusicTransition Transition;
-
-	/** World time the override was pushed (tie break: most recent wins). */
-	double PushTime = 0.0;
-};
 
 /** What the subsystem decided the music should be right now. */
 USTRUCT(BlueprintType)
@@ -99,12 +72,12 @@ struct FAdaptiveMusicLayerStatus
 	UPROPERTY(BlueprintReadOnly, Category = "Music")
 	float GainDb = 0.0f;
 
-	/** Why it is on: rule names and Music component owners (or "on by default"). */
+	/** Why it is on: the Music component entries asking for it (or "it is on by default"). */
 	UPROPERTY(BlueprintReadOnly, Category = "Music")
 	FString Cause;
 };
 
-/** One active Music component, as the music status reports it. */
+/** One Music component playing for the local player with entries that apply, as the music status reports it. */
 USTRUCT(BlueprintType)
 struct FAdaptiveMusicRequestStatus
 {
@@ -117,8 +90,9 @@ struct FAdaptiveMusicRequestStatus
 	UPROPERTY(BlueprintReadOnly, Category = "Music")
 	FString Owner;
 
+	/** Names of its entries that apply now. */
 	UPROPERTY(BlueprintReadOnly, Category = "Music")
-	FName Mode;
+	TArray<FName> Entries;
 
 	UPROPERTY(BlueprintReadOnly, Category = "Music")
 	FGameplayTag State;
@@ -184,7 +158,7 @@ struct FAdaptiveMusicStatus
 	UPROPERTY(BlueprintReadOnly, Category = "Music")
 	int32 NumIdleComponents = 0;
 
-	/** The player's music tags (push components, context sources such as GAS, console tags). */
+	/** The local player's tags (ability system, player state, controller), as Music components read them. */
 	UPROPERTY(BlueprintReadOnly, Category = "Music")
 	FGameplayTagContainer PlayerTags;
 
@@ -221,8 +195,10 @@ struct FAdaptiveMusicRememberedPosition
 };
 
 /**
- * Client-side adaptive music brain: builds the music context (player and focus sides), picks the desired
- * song and evaluates the layer rules. It plays the chosen song through one MetaSound per song (see AdaptiveMusicSubsystem_Playback.cpp).
+ * Client-side adaptive music brain. Every Music component (UAdaptiveMusicComponent) playing for the local player asks
+ * for songs, layers and effects through its entries: the highest-priority song plays, every asked-for layer is on, the
+ * effects muffle and change the volume. It plays the chosen song through one MetaSound per song (see
+ * AdaptiveMusicSubsystem_Playback.cpp).
  * Inactive on dedicated servers (checked with the world's NetMode, since PIE dedicated servers run in-process).
  *
  * A game instance subsystem, so it lives for the whole game session: the playing song (audio and music clock) survives
@@ -262,60 +238,21 @@ public:
 	/** Seconds the music system has been running (its own clock: survives level changes, keeps running while paused). */
 	double GetMusicTime() const { return MusicTime; }
 
-	// ---- Config (called by UAdaptiveMusicDirectorComponent) ----
-	UFUNCTION(BlueprintCallable, Category = "Music")
-	void SetDirectorConfig(UAdaptiveMusicDirectorConfig* InConfig);
-
-	UFUNCTION(BlueprintCallable, Category = "Music")
-	void ClearDirectorConfig();
-
-	const UAdaptiveMusicDirectorConfig* GetDirectorConfig() const { return DirectorConfig; }
-
-	// ---- Focus (called by UAdaptiveMusicFocusComponent) ----
-	void RegisterFocusComponent(UAdaptiveMusicFocusComponent* Component);
-	void UnregisterFocusComponent(UAdaptiveMusicFocusComponent* Component);
-
 	// ---- Music components (called by UAdaptiveMusicComponent) ----
 	void RegisterMusicComponent(UAdaptiveMusicComponent* Component);
 	void UnregisterMusicComponent(UAdaptiveMusicComponent* Component);
 
-	// ---- Player component (called by UAdaptiveMusicPlayerComponent on the local player's controller) ----
-	void RegisterPlayerComponent(UAdaptiveMusicPlayerComponent* Component);
-	void UnregisterPlayerComponent(UAdaptiveMusicPlayerComponent* Component);
-
-	// ---- Context sources (see UAdaptiveMusicContextSource) ----
-	/** Adds a source (initialized immediately when the subsystem is active). The subsystem keeps it alive until it shuts down. */
-	UFUNCTION(BlueprintCallable, Category = "Music")
-	void RegisterContextSource(UAdaptiveMusicContextSource* Source);
-
-	UFUNCTION(BlueprintCallable, Category = "Music")
-	void UnregisterContextSource(UAdaptiveMusicContextSource* Source);
-
-	/** Rebuild the context on the next tick. */
-	void MarkContextDirty() { bContextDirty = true; }
-
-	// ---- Local context tags (counted: every Add needs a Remove) ----
-	UFUNCTION(BlueprintCallable, Category = "Music")
-	void AddContextTag(FGameplayTag Tag);
-
-	UFUNCTION(BlueprintCallable, Category = "Music")
-	void RemoveContextTag(FGameplayTag Tag);
-
-	// ---- Song overrides ----
-	/** Forces a song at the given priority (it competes with focus and song rules). Returns a handle for PopSongOverride. */
-	UFUNCTION(BlueprintCallable, Category = "Music")
-	int32 PushSongOverride(UAdaptiveMusicSongDefinition* Song, int32 Priority, const FAdaptiveMusicTransition& Transition);
-
-	UFUNCTION(BlueprintCallable, Category = "Music")
-	void PopSongOverride(int32 Handle);
+	/** A Music component changed (targets, tags, entries): re-checked on the next tick. */
+	void MarkContextDirty() { bStatusDirty = true; }
 
 	// ---- Results ----
 	UFUNCTION(BlueprintPure, Category = "Music")
 	const FAdaptiveMusicDesiredSong& GetDesiredSong() const { return DesiredSong; }
 
 	const FAdaptiveMusicMixState& GetMixState() const { return MixState; }
-	const FAdaptiveMusicContext& GetContext() const { return Context; }
-	UAdaptiveMusicFocusComponent* GetActiveFocus() const;
+
+	/** The local player's tags, as Music components read them (updated every tick). */
+	const FGameplayTagContainer& GetLocalPlayerTags() const { return LocalPlayerTags; }
 
 	/** Fired when the desired song changes (the song itself, not just its transition). */
 	FAdaptiveMusicDesiredSongChanged OnDesiredSongChanged;
@@ -338,20 +275,17 @@ public:
 	/** Playback layer reports what it is doing, for AdaptiveMusic.Debug. */
 	void SetPlaybackDebugInfo(const FAdaptiveMusicPlaybackDebugInfo& Info) { PlaybackDebug = Info; }
 
-	/** Local override of a FOCUS-side value (console: AdaptiveMusic.SetFocusValue). */
-	void SetDebugFocusValue(FGameplayTag ValueTag, float Amount);
-
 	/** Human readable state, one line per entry (used by the on-screen debug and AdaptiveMusic.Dump). */
 	void BuildDebugLines(TArray<FString>& OutLines) const;
 
-	/** Fired for every line of the music log (song changes, stingers, layers on/off, effects, tags, Music components). */
+	/** Fired for every line of the music log (song changes, stingers, layers on/off, effects, tags, Music component entries). */
 	UPROPERTY(BlueprintAssignable, Category = "Music")
 	FAdaptiveMusicEventSignature OnMusicEvent;
 
 	/**
 	 * Fired (at most once per tick) whenever anything in the music status changes: the playing or wanted song, the next
-	 * switch, the bar or section, a layer (on/off, muffle, volume, waiting for its beat), a Music component, the player's
-	 * music tags. Carries the full snapshot, so listeners never need to poll.
+	 * switch, the bar or section, a layer (on/off, muffle, volume, waiting for its beat), a Music component, the local
+	 * player's tags. Carries the full snapshot, so listeners never need to poll.
 	 */
 	UPROPERTY(BlueprintAssignable, Category = "Music")
 	FAdaptiveMusicStatusSignature OnMusicStatusChanged;
@@ -367,44 +301,51 @@ public:
 	/** Adds a line to the music log (also logged to LogAdaptiveMusic). */
 	void AddMusicEvent(EAdaptiveMusicEventKind Kind, const FString& Text);
 
-	/** Short display names: a song without its SONG_ prefix, an actor's label, a tag's last part. */
+	/** Short display names: a song without its SONG_ prefix, an actor's label ("Player" for the local player's own things), a tag's last part. */
 	static FString DisplayName(const UObject* Object);
 	static FString LayerName(const FGameplayTag& LayerTag);
 
 
 private:
-	void CreateConfiguredContextSources();
-	/** The game instance moved to another world (level travel): re-evaluate activity, rebind context sources. */
+	/** The game instance moved to another world (level travel): re-evaluate activity. */
 	void HandleWorldChanged(UWorld* NewWorld);
 
-	void DeinitializeContextSources();
-
-	void RebuildContext(double Now);
-	void RefreshPlayerValues();
-	void SelectFocus(const APlayerState* LocalPlayerState, double Now);
+	/** The local player's controller (first local player), or null. */
+	APlayerController* GetLocalPlayerController() const;
+	/** Refreshes LocalPlayerTags. */
+	void RefreshLocalPlayer();
 	void SelectSong(double Now);
 	void UpdateMix(double Now);
 	void DrawDebug() const;
 
-	/** Logs the causes that changed since last tick (player tags some rule reads, Music components). Runs before SelectSong. */
+	/** Logs the causes that changed since last tick (player tags some entry reads, Music component entries). Runs before SelectSong. */
 	void TrackCauses();
 	/** Logs what the music did since last tick (layers on/off, muffle, volume). Runs after UpdateMix. */
 	void TrackChanges();
-	/** True if some rule (global, song rules, the wanted song's layer rules) reads this player tag. */
-	bool IsTagUsedByRules(const FGameplayTag& Tag) const;
+	/** True if some Music component entry reads this tag (Tags or Blocked By Tags). */
+	bool IsTagReadByEntries(const FGameplayTag& Tag) const;
 	/** Shows or hides the music HUD widget (Project Settings > Adaptive Music > Show Music HUD, or AdaptiveMusic.HUD). */
 	void UpdateHUD(UWorld* World);
+
+	/** One Music component entry that asks for something. */
+	struct FAsker
+	{
+		TWeakObjectPtr<const UAdaptiveMusicComponent> Component;
+		int32 EntryIndex = INDEX_NONE;
+	};
 	/**
-	 * Why a layer of the desired song is on, e.g. "Player.Weapon.Pistol (rule "Armed")" or "FireSpider_1 has
-	 * Enemy.Hunting". bEnded gives the wording for when that cause goes away ("... lost ...").
+	 * Why an entry applies, e.g. "Player has Player.Weapon.Pistol (Armed)" or "FireSpider_1 has Enemy.Hunting (Hunting)".
+	 * bEnded gives the wording for when it stops ("... lost ...").
 	 */
+	FString DescribeEntryCause(const UAdaptiveMusicComponent& Component, int32 EntryIndex, bool bEnded = false) const;
+	/** The causes of a layer of the desired song (its askers), joined with "and"; "it is on by default" for a default layer. */
 	FString DescribeLayerCause(int32 LayerIndex, bool bEnded = false) const;
-	/** "Owner has Tag" (the owner tags that turned the component or its mode on), or "Owner asks for it". */
-	FString DescribeComponentCause(const UAdaptiveMusicComponent& Component, bool bEnded = false) const;
-	/** "Player.Weapon.Pistol (rule "Armed")": the player tags the layer rule matched, or just the rule. */
-	FString DescribeRuleCause(const FString& RuleName, bool bEnded = false) const;
+	/** The causes of several askers, joined with "and". */
+	FString DescribeAskers(const TArray<FAsker>& Askers, bool bEnded = false) const;
 	/** Name of the stem a layer plays now (its current variant's wave), else the layer tag's last part. */
 	FString StemName(int32 LayerIndex) const;
+	/** Name of a variant's stem (its wave), else the variant tag. */
+	FString VariantStemName(int32 LayerIndex, int32 VariantIndex) const;
 
 	// ---- Playback (AdaptiveMusicSubsystem_Playback.cpp) ----
 	/** Boundaries the music clock crossed since the previous tick. */
@@ -448,18 +389,14 @@ private:
 
 	static bool MixEquals(const FAdaptiveMusicMixState& A, const FAdaptiveMusicMixState& B);
 
-	/** Rebuilt from the Director config. */
-	UPROPERTY(Transient)
-	TObjectPtr<UAdaptiveMusicDirectorConfig> DirectorConfig;
-
-	UPROPERTY(Transient)
-	TArray<FAdaptiveMusicSongOverride> SongOverrides;
-
 	UPROPERTY(Transient)
 	FAdaptiveMusicDesiredSong DesiredSong;
 
 	UPROPERTY(Transient)
 	FAdaptiveMusicMixState MixState;
+
+	/** Song MixState was built for (a layer nobody asks for any more keeps the timing of whoever asked last). */
+	TWeakObjectPtr<const UAdaptiveMusicSongDefinition> MixSong;
 
 	/** Playback: at most two players. */
 	UPROPERTY(Transient)
@@ -503,11 +440,32 @@ private:
 	TWeakObjectPtr<const UAdaptiveMusicSongDefinition> TrackedMixSong;
 	TArray<bool> TrackedLayerOn;
 	TArray<FString> TrackedLayerCause;
+	/** Who asks for each layer of the desired song, and for the effects (rebuilt by UpdateMix). */
+	TArray<TArray<FAsker>> LayerAskers;
+	TArray<FAsker> EffectAskers;
+	/** Who turns each layer off (Layers Off), and whose variant each layer plays (Component null = the default). */
+	TArray<TArray<FAsker>> LayerOffAskers;
+	TArray<FAsker> VariantAskers;
+	/** Section jumps asked for by entries (Go To Section): one per entry and song, kept while the entry applies. */
+	struct FJumpRequest
+	{
+		TWeakObjectPtr<const UAdaptiveMusicComponent> Component;
+		int32 EntryIndex = INDEX_NONE;
+		TWeakObjectPtr<const UAdaptiveMusicSongDefinition> Song;
+		FGameplayTag Section;
+		EAdaptiveMusicQuantization Quantization = EAdaptiveMusicQuantization::Bar;
+		double Time = 0.0;
+	};
+	TArray<FJumpRequest> JumpRequests;
+	TArray<int32> TrackedLayerVariant;
+	TArray<FString> TrackedVariantEndCause;
+	TArray<FString> TrackedLayerOffEndCause;
 	/** The same causes, worded for when they go away (used for the "removed because" line). */
 	TArray<FString> TrackedLayerEndCause;
 	float TrackedCutoffHz = 20000.0f;
 	float TrackedGainDb = 0.0f;
 	FGameplayTagContainer TrackedPlayerTags;
+	FString TrackedEffectCause;
 	bool bTrackedPlayerTags = false;
 	TMap<TWeakObjectPtr<UAdaptiveMusicComponent>, FString> TrackedComponents;
 
@@ -542,35 +500,9 @@ private:
 
 	/** Registered Music components (any actor). */
 	TArray<TWeakObjectPtr<UAdaptiveMusicComponent>> MusicComponents;
-	bool bContextDirty = true;
-	double LastContextRebuildTime = -1.0e18;
-	int32 NextOverrideHandle = 1;
 
-	FAdaptiveMusicContext Context;
-	FAdaptiveMusicRuleStates RuleStates;
+	/** The local player's tags (see GetLocalPlayerTags). */
+	FGameplayTagContainer LocalPlayerTags;
+
 	FAdaptiveMusicPlaybackDebugInfo PlaybackDebug;
-
-	/** Counted local tags. */
-	TMap<FGameplayTag, int32> LocalTags;
-
-	/** Local debug overrides of focus-side values. */
-	TMap<FGameplayTag, float> DebugFocusValues;
-
-	TArray<TWeakObjectPtr<UAdaptiveMusicFocusComponent>> FocusComponents;
-	TMap<TWeakObjectPtr<UAdaptiveMusicFocusComponent>, double> FocusEngagedSince;
-	TWeakObjectPtr<UAdaptiveMusicFocusComponent> ActiveFocus;
-
-	/** Runtime memory of the director's song rules (same order as DirectorConfig->SongRules). */
-	struct FSongRuleRuntime
-	{
-		double LastMatchTime = -1.0e18;
-		double ActiveSince = -1.0;
-	};
-	TArray<FSongRuleRuntime> SongRuleRuntime;
-
-	/** The local player's push component (optional). */
-	TWeakObjectPtr<UAdaptiveMusicPlayerComponent> PlayerComponent;
-
-	UPROPERTY(Transient)
-	TArray<TObjectPtr<UAdaptiveMusicContextSource>> ContextSources;
 };

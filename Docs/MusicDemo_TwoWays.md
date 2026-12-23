@@ -1,178 +1,170 @@
-# Adaptive Music Demo: Two Ways to Drive the Same Music
+# Adaptive Music Demo: Three Ways to Drive the Same Music
 
-This project shows the **AdaptiveMusic** plugin (`Plugins/AdaptiveMusic`) driven two different ways from gameplay:
+This project shows the **AdaptiveMusic** plugin (`Plugins/AdaptiveMusic`, see its `README.md`) driven from gameplay
+in three ways. All three produce the **same tags**, so the music is identical. Only the plumbing differs.
 
-| | No GAS (push) | GAS (pull) | Blueprint only (push) |
+| | GAS (pull) | No GAS, C++ (push) | Blueprint only (push) |
 |---|---|---|---|
-| Level | `Lvl_MusicDemo` | `Lvl_MusicDemo_GAS` | `Lvl_MusicDemo_BpOnly` |
-| Character | `BP_MusicCharacter` → C++ `AMusicDemoCharacter` | `BP_MusicCharacter_GAS` → C++ `AMusicDemoCharacter_GAS` | `BP_MusicCharacter_BpOnly` → engine `Character` |
-| Who talks to the music | The character **calls** the music component | A context source **reads** the character's ability system | The character's **graph calls** the music component |
+| Level | `Lvl_MusicDemo_GAS` | `Lvl_MusicDemo` | `Lvl_MusicDemo_BpOnly` |
+| Character | `BP_MusicCharacter_GAS` → C++ `AMusicDemoCharacter_GAS` | `BP_MusicCharacter` → C++ `AMusicDemoCharacter` | `BP_MusicCharacter_BpOnly` → engine `Character` |
+| How the music learns the state | It **reads** the character's ability system | The character **calls** Add / Remove Music Tag | The character's **graph calls** Add / Remove Music Tag |
+| Player controller | `BP_MusicDemoPlayerController_GAS` | `BP_MusicDemoPlayerController` | `BP_MusicDemoPlayerController_BP` |
 
-All three levels share one arena (`LI_MusicDemoArena`), one director config and the same two songs. All three characters produce the **same tags and values**, so the music behaves identically. Only the plumbing differs, and that difference is the point of the demo. The Blueprint-only version is the push approach with no project C++ in the character (§3b).
-
-The C++ is in `Source/AMP_Example/Variant_MusicDemo`, and the content is in `/Game/MusicDemo`. The plugin itself is unchanged.
+All three levels share one arena (`LI_MusicDemoArena`) and the same two songs. The C++ is in
+`Source/AMP_Example/Variant_MusicDemo`, the content in `/Game/MusicDemo`. **Prefer GAS** where you can: it needs no
+music code at all.
 
 ---
 
 ## 1. What the music does
 
-**Forward March** (`SONG_ForwardMarch`, driven by the player) is the level song:
-- Drums and Bass always play.
-- Holding any weapon (`Player.Weapon`) brings in the Guitar.
-- Planned: a lead stem that plays only while the grenade launcher is in hand (`Player.Weapon.Launcher`).
+Every piece of music logic is an **entry** on a **Music component**. Open **Tools > Music Overview** to see them
+all in one table (and live while playing).
 
-**Alien Crash Landing** (`SONG_AlienCrashLanding`, driven by a focus) is the minotaur's song (see §6):
-- Drums play while he's engaged with you.
-- Guitars come in while he's hunting you, and get 4 dB louder within 5 m.
+**The player** (Music component `MusicPlayer` on each of the three player controllers):
 
-**Global rules** (in `MusicDirector_Demo`, applied to both songs with `bAlwaysApply`):
-- Hurt (≤ 50% health): everything is low-passed to 1000 Hz, as if heard through a wall.
-- Dead: low-passed to 350 Hz and 12 dB quieter.
+| Entry | When | Asks for |
+|---|---|---|
+| Level music | Always | **Gnawing Truth** (`SONG_GnawingTruth`), Music State Explore (priority 0) |
+| Armed | Owner has `Player.Weapon` (any weapon in hand) | Guitar layer |
+| Launcher | Owner has `Player.Weapon.Launcher` | Solo layer (only Sawing Truth has one) |
+| Crouched | Owner has `Player.State.Crouching` | Variants: Guitar → `PalmMuted` (Gnawing Truth's `GT_MutedHeavyGuitars`) |
+| Hurt | Owner has `Player.State.Hurt` | Muffle to 1000 Hz |
+| Dead | Owner has `Player.State.Dead` | Muffle to 400 Hz, immediately |
 
-When the focus song ends, Forward March **resumes** where it left off (director `DefaultSongStart = Resume`, snapped to the bar).
+**The minotaur** (`BP_CosmicMinotaur`, Music component `Music`):
+
+| Entry | When | Asks for |
+|---|---|---|
+| Fighting | Owner has `Enemy.Hunting` or `Enemy.Minotaur.Searching` | **Sawing Truth** (`SONG_SawingTruth`), Music State Boss (priority 100) |
+| Hunting | Owner has `Enemy.Hunting`, **Hold For 2 s** | Guitar layer |
+| Enraged | Owner has `Enemy.Minotaur.Enraged` | Guitar layer, +3 dB |
+
+Hunting's Hold For keeps the guitars in for 2 s after he loses sight of you behind a pillar, so a glimpse doesn't
+flicker them out and back in.
+
+**Fire Spiders** (`BP_FireSpider`, Music component `Music`): Hunting (`Enemy.Hunting` or `Enemy.Minotaur.Searching`)
+→ Lead layer. Only Gnawing Truth has a Lead layer.
+
+What you hear:
+- Gnawing Truth: Drums and Bass unarmed; Heavy Guitars with a weapon in hand, **palm-muted while you crouch**; Solo
+  Guitar while any spider is after you.
+- When the minotaur is after you, Sawing Truth takes over (Boss 100 beats Explore 0) after its one-bar lead-in
+  stinger. Heavy Guitars while he hunts; Solo Guitars only with the grenade launcher in hand.
+- When he gives up or dies, Sawing Truth's **outro stinger** (`ST_OutroStinger`) plays, then Gnawing Truth
+  **comes back in** at the start of its section (it is one section, so from the top).
+- Hurt and Dead muffle whatever is playing.
 
 ## 2. Shared vocabulary
 
-Both characters produce exactly these. The music assets only know about tags and values, never about characters.
-
-| Tag / value | Meaning | Who sets it |
+| Tag | Meaning | Set by |
 |---|---|---|
-| `Player.Weapon.Pistol` / `.Rifle` / `.Launcher` | Weapon **in hand** (not just owned) | Player |
-| `Player.State.Airborne` | Jumping or falling | Player |
-| `Player.State.Hurt` | Health ≤ 50% and alive | Player |
-| `Player.State.Dead` | Dead, waiting to respawn | Player |
-| `Music.Value.HealthPct` | Health 0–1 | Player |
-| `Enemy.Hunting` / `Enemy.Minotaur.Searching` | Focus state | Enemy (focus) |
-| `Music.Value.EnemyDistance` | cm from the enemy to its engaged player | Enemy (focus) |
+| `Player.Weapon.Pistol` / `.Rifle` / `.Launcher` | Weapon **in hand** (not just owned) | Player character |
+| `Player.State.Hurt` | Health ≤ 50% and alive | Player character |
+| `Player.State.Dead` | Dead, waiting to respawn | Player character |
+| `Player.State.Airborne` | Jumping or falling (no entry uses it yet) | Player character |
+| `Player.State.Crouching` | Crouched (hold C or Left Ctrl) | Player character (`OnStartCrouch` / `OnEndCrouch`) |
+| `Enemy.Hunting` / `Enemy.Minotaur.Searching` / `Enemy.Minotaur.Enraged` | Enemy state | Enemy AI controller |
 
-The C++ tags are in `MusicDemoTags.h/.cpp`. The song tags are in `Config/Tags/MusicDemo.ini`. Weapon tags are a map on each character Blueprint (`WeaponMusicTags`); the lookup walks up the class chain, so child weapon Blueprints inherit their parent's tag.
+The C++ tags are in `MusicDemoTags.h/.cpp`; song layer tags in `Config/Tags/MusicDemo.ini` and the plugin's tag list.
+Weapon tags are a map on each character Blueprint (`WeaponMusicTags`); the lookup walks up the class chain, so child
+weapon Blueprints inherit their parent's tag.
 
 ---
 
-## 3. No GAS: push
-
-```
-Gameplay event ──► AMusicDemoCharacter ──► UAdaptiveMusicPlayerComponent (on the PlayerController)
-                   AddMusicTag / RemoveMusicTag / SetMusicValue
-```
-
-- **Where the music state lives:** in `UAdaptiveMusicPlayerComponent`, on the **PlayerController** (`BP_MusicDemoPlayerController`). The character finds it with `GetController()->FindComponentByClass<>()`.
-- **Event flow:**
-  - Weapon equipped or put away → `OnWeaponActivated` / `OnWeaponDeactivated` → add or remove the weapon tag.
-  - Movement mode changes → Airborne on or off.
-  - `TakeDamage` / `Heal` → `PushHealth()`: sets `HealthPct`, then Hurt and Dead.
-- **Tag counting:** the player component **counts** adds and removes, so every add needs exactly one matching remove. The character keeps a `PushedTags` container and only pushes a tag if its state actually changes (`SetPushedTag`).
-- **Cleanup is your job.** The controller (and its music component) outlives the pawn. When the pawn dies and respawns, anything it pushed would stay on the controller forever. So:
-  - `UnPossessed()` calls `ClearAllPushedMusic()` **before** `Super` (afterwards, the controller is gone).
-  - `EndPlay()` calls it again, for pawns destroyed while still possessed.
-  - It removes every tag in `PushedTags` and clears `HealthPct`.
-
-## 3b. Blueprint only: push from a graph
-
-The same push approach as §3, with all the logic in `BP_MusicCharacter_BpOnly`, whose parent is the engine's `Character` class. It uses the same weapons and pickups as the other two characters.
-
-- **Plays with:**
-  - `BP_MusicDemoGameMode_BP` (parent `GameModeBase`);
-  - `BP_MusicDemoPlayerController_BP` (parent `PlayerController`): holds the `MusicPlayer` component, adds the input mapping contexts, creates the HUD and respawns the character;
-  - `UI_MusicDemoHUD_BP`: a Blueprint copy of the template's ammo and life widget. The template widget's update events can't be called from Blueprints.
-- **Music functions in the graph**, one for one with the C++ push character:
-  - `SetPushedTag`, `PushHealth`, `FindWeaponTag`, `ClearAllPushedMusic`.
-  - `MusicPlayer` is cached in **Event Possessed**, with **Get Component By Class** on the new controller.
-- **Event flow:**
-  - Weapon equipped or put away → the `ShooterWeaponHolder` interface events `OnWeaponActivated` / `OnWeaponDeactivated` → weapon tag on or off.
-  - **On Movement Mode Changed** → Airborne.
-  - **Event AnyDamage** and `ReceiveHeal` → health, then `PushHealth`.
-- **Weapons:**
-  - The character implements `ShooterWeaponHolder` in Blueprint: attach meshes, recoil, ammo HUD, aim trace, add weapon.
-  - Its `Weapons` array and `CycleWeapon` give the same mouse-wheel cycling, with Unarmed as a slot.
-- **Health pickups:** the character implements `MusicDemoHealable` (`ReceiveHeal`). The pickup heals any actor with that interface.
-- **Cleanup:** the same rule as §3. **Event Unpossessed** and **Event End Play** both call `ClearAllPushedMusic`.
-- **Death:**
-  - Ragdoll and death camera; Dead is pushed.
-  - **Set Life Span** destroys the character after `RespawnTime` (5 s).
-  - The controller's `HandlePawnDestroyed` spawns a new one at a random PlayerStart.
-
-## 4. GAS: pull
+## 3. GAS: pull
 
 ```
 Gameplay event ──► AMusicDemoCharacter_GAS ──► its AbilitySystemComponent (loose tags, Health attribute)
                                                          ▲
-UAdaptiveMusicSubsystem ── asks ──► UMusicContextSource_AbilitySystem ── reads ──┘
+Player controller's Music component ── reads every 0.1 s ┘   (controller → its pawn → the pawn's ability system)
 ```
 
-- **Where the music state lives:** on the character's own **AbilitySystemComponent** (on the pawn):
-  - loose gameplay tags for weapon, Airborne, Hurt and Dead;
-  - `UMusicDemoAttributeSet` for `Health` / `MaxHealth`.
-  The character never calls the music system.
-- **Event flow:**
-  - Same gameplay events as the push character, but they set ASC loose tags (`SetMusicTag`, count 1 or 0).
-  - Damage and healing go through a gameplay effect (`MusicDemoGE_Damage`, SetByCaller `Data.Damage`). `OnHealthChanged` sets Hurt and Dead.
-- **The context source** (`MusicContextSource_AbilitySystem`) is generic: it knows nothing about this project's characters.
-  - `GatherPlayerContext`: finds the ASC (on the pawn, otherwise the PlayerState) and adds its owned tags. An optional `TagFilter` limits which tags reach the music.
-  - It binds the ASC's generic tag-changed event and calls `MarkContextDirty()`, so a tag change reaches the music on the next tick.
-  - `GatherPlayerValues` (every tick): turns attributes into values. The `Values` list defaults to `HealthPct = Health / MaxHealth`.
-  - It rebinds on every gather, so it follows the player to each new pawn after a respawn.
-- **Cleanup is free.** The ASC lives on the pawn, so its tags die with it, and the next pawn's ASC starts clean. Nothing to remove on death.
+- The character never talks to the music. It sets **loose tags** on its own ability system (`SetMusicTag`, count 1
+  or 0) when the weapon in hand changes, when it jumps or lands, and when health changes (Hurt, Dead). Health lives
+  in `UMusicDemoAttributeSet`; damage and healing go through a gameplay effect.
+- The player controller's Music component reads its pawn's tags by itself, so the entries above just work.
+- **Cleanup is free:** the ability system lives on the pawn, so its tags die with it, and the next pawn starts clean.
+- Entries could also read the **attributes** directly (Attribute Checks, e.g. `Health < 0.3` of `MaxHealth`).
 
-## 5. Side by side
+## 4. No GAS, C++: push
 
-| | Push (no GAS) | Pull (GAS) |
+```
+Gameplay event ──► AMusicDemoCharacter ──► Music component on its PlayerController
+                   AddMusicTag / RemoveMusicTag
+```
+
+- The character finds the component with `GetController()->FindComponentByClass<UAdaptiveMusicComponent>()`.
+- Same events as the GAS character, but it calls **Add Music Tag** / **Remove Music Tag**.
+- **Tags are counted**, so every add needs exactly one remove. The character keeps a `PushedTags` container and only
+  pushes a tag when its state actually changes (`SetPushedTag`).
+- **Cleanup is your job.** The controller (and its Music component) outlives the pawn, so anything the pawn pushed
+  would stay after death. `UnPossessed()` calls `ClearAllPushedMusic()` **before** `Super` (afterwards the
+  controller is gone), and `EndPlay()` calls it again for pawns destroyed while still possessed.
+
+## 5. Blueprint only: push from a graph
+
+The same push approach in `BP_MusicCharacter_BpOnly` (parent: engine `Character`), with
+`BP_MusicDemoGameMode_BP`, `BP_MusicDemoPlayerController_BP` (holds the `MusicPlayer` component, respawns the
+character) and `UI_MusicDemoHUD_BP`.
+
+- Graph functions, one for one with the C++ character: `SetPushedTag`, `PushHealth`, `FindWeaponTag`,
+  `ClearAllPushedMusic`. `MusicPlayer` is cached in **Event Possessed** with **Get Component By Class** on the new
+  controller.
+- Weapon tags from the `ShooterWeaponHolder` interface events (`OnWeaponActivated` / `OnWeaponDeactivated`); Hurt and
+  Dead from **Event AnyDamage** and `ReceiveHeal`; Crouching from **On Start Crouch** / **On End Crouch** (the
+  `IA_Crouch` input calls Crouch / Un Crouch).
+- Cleanup: **Event Unpossessed** and **Event End Play** both call `ClearAllPushedMusic`.
+
+## 6. Side by side
+
+| | GAS (pull) | Push (C++ or Blueprint) |
 |---|---|---|
-| State lives on | PlayerController's music component | Pawn's ASC |
-| Character knows about music? | Yes | No |
-| Tag change reaches music | Immediately (direct call) | Next tick (context marked dirty) |
-| Values (health) | Pushed when they change | Read every tick |
-| Death / respawn cleanup | Must remove everything it pushed | None: the ASC dies with the pawn |
-| Typical fit | Small projects, no GAS (`Lvl_MusicDemo_BpOnly` shows it with no C++) | Projects already on GAS (Lyra-style) |
+| State lives on | The pawn's ability system | The controller's Music component |
+| Character knows about music? | No | Yes |
+| Tag change reaches the music | Within 0.1 s (Check Interval) | Immediately |
+| Attributes (health) | Entries read them directly | Push a tag instead (Hurt) |
+| Death / respawn cleanup | None | Must remove everything it pushed |
 
-### Adding a new music tag
+### Adding a new music reaction
 1. Define the tag (C++ `UE_DEFINE_GAMEPLAY_TAG` or `Config/Tags/MusicDemo.ini`).
-2. Make it **happen**:
-   - **Push:** call `SetPushedTag(Tag, true/false)` where the state changes, in C++ or in the Blueprint character's graph. Make sure every on has an off, or it stays on.
-   - **GAS:** add or remove it on the ASC (loose tag, or granted by an effect or ability). The context source picks it up with no extra code, unless `TagFilter` excludes it.
-3. Use it in a song or director **rule** (Player side), e.g. a layer on or off, or a gain or cutoff change.
-
-### Registering a context source
-Two ways, both on `UAdaptiveMusicSubsystem`:
-- **At runtime** (this demo): `AMusicDemoCharacter_GAS` creates the source in `NotifyControllerChanged` when it's locally player-controlled, calls `RegisterContextSource`, and calls `UnregisterContextSource` when unpossessed. The class is set on the Blueprint (`MusicContextSourceClass`).
-- **Project-wide:** list the class under **Project Settings > Plugins > Adaptive Music > Context Sources**. It's always active, and no character code is needed.
-
-The music is per local player: only the pawn a local player is driving feeds the music.
+2. Make it happen: **GAS**: add it to the ability system (loose tag, or granted by an effect or ability). **Push**:
+   `SetPushedTag(Tag, true/false)` where the state changes, and make sure every on has an off.
+3. Add an entry to the player controllers' Music component: When = Owner Has Tags, the tag, and what it asks for.
+   Or edit all three at once from the Music Overview.
 
 ---
 
-## 6. Music focus: an enemy takes over the music
+## 7. Enemies: music that plays for the player they're after
 
-A **focus** is anything that can take over the music for the players it's engaged with: here, the minotaur. The same setup works for any boss or set-piece.
+An enemy's Music component plays only for its **targets**. The enemy AI controller (`AMinotaurAIController`, also
+the parent of the spiders' controller) does two things while it fights a player, and knows nothing about songs:
 
-**Setup:**
-- Add `UAdaptiveMusicFocusComponent` to the enemy (on `BP_CosmicMinotaur` it's called `MusicFocus`).
-- Set its `Song` to a song whose **Driver** is `Focus` (`SONG_AlienCrashLanding`), and a `Priority` (the highest-priority engaged focus wins).
-
-**Driving it** (server side; here from the AI controller, `AMinotaurAIController::UpdateMusicFocus`):
-
-| AI does | Focus calls | Music result |
+| AI does | Music calls | Music result |
 |---|---|---|
-| Spots the player | `SetEngaged(PlayerState, true)`, `AddFocusTag(Hunting)` | Focus song takes over, Guitars in |
-| Every 0.25 s while engaged | `SetValue(EnemyDistance, cm)` | Close rule: Guitars +4 dB under 5 m |
-| Loses sight, searches | stays engaged, `Searching` on, `Hunting` off | Guitars out, Drums keep going |
-| Gives up (back to patrol) | `SetEngaged(PlayerState, false)`, both tags off | Level song resumes where it left off |
-| Dies | the controller is unpossessed → disengaged | Level song resumes |
+| Spots the player | `AddMusicTarget(player)` on the pawn's Music components; state tag `Enemy.Hunting` | Sawing Truth takes over (minotaur) / Lead comes in (spider) |
+| Loses sight, searches | `Enemy.Minotaur.Searching` instead of Hunting | Guitars out, Sawing Truth keeps going |
+| Gives up | `RemoveMusicTarget(player)`; tags cleared | Gnawing Truth resumes |
+| Dies | unpossessed → target removed, tags cleared | Gnawing Truth resumes |
 
-**Notes:**
-- In a focus-driven song, **Focus-side** rules read the focus's tags and values. Player-side rules are ignored unless marked `bAlwaysApply`. That's how Hurt and Dead still muffle the minotaur's song.
-- Focus state replicates, so in multiplayer each client hears the focus engaged with *its own* player.
-- Engagement is per player: a focus can be engaged with one player and not another.
-- `bDriveMusicFocus` on the AI controller turns this off per enemy. The Fire Spiders reuse the minotaur's AI with it **off**, so they don't change the music.
+- The state tags go on the enemy's ability system on the **server**; its entries are evaluated there and the result
+  replicates, along with the targets. In multiplayer each player hears only the enemies after *them*.
+- `bTargetMusicAtPlayer` on the controller turns the targeting off.
+- The same pattern works for anything that isn't the player's own: a trigger box can `AddMusicTarget` the player on
+  overlap and `RemoveMusicTarget` on end overlap.
 
 ---
 
-## 7. Try it
+## 8. Try it
 
-- **Play** `Lvl_MusicDemo` (push), `Lvl_MusicDemo_GAS` (pull) or `Lvl_MusicDemo_BpOnly` (push, Blueprint only). They should sound the same.
-- **Weapons:** the mouse wheel cycles Unarmed → each picked-up weapon. Unarmed drops the Guitar.
+- **Play** any of the three levels: they sound the same.
+- **Weapons:** the mouse wheel cycles Unarmed → each picked-up weapon. Unarmed drops the Guitar (unless the minotaur
+  is hunting you).
+- **Crouch** (hold C or Left Ctrl) with a weapon out: the guitars go palm-muted. Crouched steps are also quieter, so
+  you can sneak up on the minotaur from behind.
 - **Health:** take hits for Hurt; green pickups heal 150 HP and lift it.
-- **Console commands:**
-  - `AdaptiveMusic.Dump`: prints the current song, focus, player tags and values, and each layer's state and active rules to the log.
-  - `AdaptiveMusic.SetFocusValue <Tag> <Float>`: overrides a focus value locally, for testing rules.
-- More detail: the plugin's `README.md`, the build log in `Docs/MusicDemo_Steps.md`, and §2–§4 of `GameDesignDoc.md`.
+- **Watch it:** the Music HUD (top right) says what changed and why. **Tools > Music Overview > Level** while
+  playing shows every entry live.
+- **Console:** `AdaptiveMusic.Dump` logs the state; `AdaptiveMusic.Debug 1` shows it on screen; `AdaptiveMusic.HUD
+  0/1` toggles the HUD.
+- More: the plugin's `README.md`, `GameDesignDoc.md` §2–§4, and the redesign notes in `Docs/AdaptiveMusic_Redesign.md`.

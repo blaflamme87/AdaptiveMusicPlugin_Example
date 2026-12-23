@@ -17,14 +17,15 @@ Task tracking lives in [`CosmicMinotaur_TODO.md`](../CosmicMinotaur_TODO.md). Se
 | Health | **None yet**. Minotaur hits call `ApplyDamage`, but nothing listens |
 
 ### 2.1 Noise (stealth hook)
-Component `BPC_PlayerNoise` (`/Game/FirstPerson/Blueprints`) reports AI hearing events for the player:
+Component `BPC_PlayerNoise` (`/Game/FirstPerson/Blueprints`) reports AI hearing events for the player. It is on `BP_FirstPersonCharacter` and on the three music demo characters (`BP_MusicCharacter`, `_GAS`, `_BpOnly`, component `PlayerNoise`):
 
 | Noise | Tag | When | Loudness | Max range* |
 |---|---|---|---|---|
 | Footstep | `Footstep` | Every **170 cm** moved on the ground above **50 cm/s** | speed ÷ max speed, clamped 0.2–1.0 | 1200 cm |
+| Crouched footstep | `Footstep` | Same, while crouched | the above × **0.5** (`CrouchedLoudnessScale`) | **600 cm** (`CrouchedFootstepRange`) |
 | Landing | `Landing` | On landing with a fall speed of **250 cm/s** or more | fall speed ÷ 900, clamped 0.5–1.0 | 2000 cm |
 
-\*Effective range = min(listener hearing range, max range) × loudness. A normal jump (~0.5 loudness) carries about 10 m, a full-speed footstep about 12 m.
+\*Effective range = min(listener hearing range, max range) × loudness. A normal jump (~0.5 loudness) carries about 10 m, a full-speed footstep about 12 m, a crouched footstep about 3 m. (Max speed drops when crouched, so speed alone wouldn't make crouched steps quieter; hence the scale.) Tested on the minotaur with his sight off: walking from 10 m behind him got heard (Investigate); crouching to 2.3 m behind him didn't.
 Tunables are in the component's **Player Noise** category; turn on `bDrawDebug` to see spheres sized to each noise's reach.
 The Shooter variant's weapons and projectiles also call `MakeNoise`.
 
@@ -227,6 +228,7 @@ First-person template defaults (WASD, mouse look, Space to jump; touch interface
 |---|---|
 | Mouse wheel up / down | Next / previous weapon slot |
 | Left Shift (template swap key) | **Nothing**: removed on the music demo characters |
+| C or Left Ctrl (hold) | Crouch (all three music demo characters; `IA_Crouch` in `IMC_MusicDemo`). Quieter footsteps, and the music's guitars go palm-muted |
 
 - Slots are **Unarmed**, then each picked-up weapon in pickup order. They wrap around both ways. There's no inventory beyond that; picking up a new weapon still equips it right away.
 - **Unarmed** hides the weapon and puts the arms and body back on the character's own anim Blueprints (`ABP_FP_Copy`, `ABP_Unarmed`). The ammo counter shows 0/0. It removes the weapon music tag, so Forward March drops its Guitar.
@@ -243,7 +245,7 @@ First-person template defaults (WASD, mouse look, Space to jump; touch interface
 - Feedback for a blocked hit: a spark or clang on `OnBlocked`.
 - Using the shield bash (`MS_Bash_Montage`) as a guard-break, and the shield bang as a "spotted you" taunt.
 - Exact hit timing via anim notifies or weapon traces instead of the 45% timer.
-- Stealth tuning: should crouching or slow walking be quieter? There's no crouch yet.
+- Stealth tuning: crouching is quieter now (§2.1); slow walking is only quieter through the speed-based loudness.
 - Win condition, objectives and level layout beyond the test arena.
 
 ---

@@ -1,5 +1,5 @@
 // Music demo, PUSH style: no GAS. The character tells the music system what changed by calling
-// AddMusicTag / RemoveMusicTag / SetMusicValue on the UAdaptiveMusicPlayerComponent that lives on its
+// AddMusicTag / RemoveMusicTag on the Music component (UAdaptiveMusicComponent) that lives on its
 // PlayerController.
 
 #pragma once
@@ -12,10 +12,10 @@
 class AShooterWeapon;
 class UInputAction;
 struct FInputActionValue;
-class UAdaptiveMusicPlayerComponent;
+class UAdaptiveMusicComponent;
 
 /**
- *  Shooter character that PUSHES its music context into UAdaptiveMusicPlayerComponent.
+ *  Shooter character that PUSHES its music tags into the controller's Music component.
  *
  *  Teaching point: the PlayerController (and its music component) outlives this pawn. When the pawn dies
  *  and respawns, anything we pushed would stay on the controller forever, so we remember every tag we
@@ -34,6 +34,16 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "Input")
 	TObjectPtr<UInputAction> CycleWeaponAction;
 
+	/** Hold to crouch. */
+	UPROPERTY(EditAnywhere, Category = "Input")
+	TObjectPtr<UInputAction> CrouchAction;
+
+	void OnCrouchPressed() { Crouch(); }
+	void OnCrouchReleased() { UnCrouch(); }
+
+	virtual void OnStartCrouch(float HalfHeightAdjust, float ScaledHalfHeightAdjust) override;
+	virtual void OnEndCrouch(float HalfHeightAdjust, float ScaledHalfHeightAdjust) override;
+
 	virtual void SetupPlayerInputComponent(UInputComponent* PlayerInputComponent) override;
 
 	/** Mouse wheel handler: one notch = one slot. */
@@ -47,6 +57,10 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Music")
 	FGameplayTag AirborneTag;
 
+	/** Pushed while the character is crouched. */
+	UPROPERTY(EditDefaultsOnly, Category = "Music")
+	FGameplayTag CrouchTag;
+
 	/** Pushed while health is at or below HurtThreshold (and the character is alive). */
 	UPROPERTY(EditDefaultsOnly, Category = "Music")
 	FGameplayTag HurtTag;
@@ -58,10 +72,6 @@ protected:
 	/** Health fraction (0-1) at or below which HurtTag is pushed. */
 	UPROPERTY(EditDefaultsOnly, Category = "Music", meta = (ClampMin = 0, ClampMax = 1))
 	float HurtThreshold = 0.5f;
-
-	/** Music value that receives health as a 0-1 fraction. */
-	UPROPERTY(EditDefaultsOnly, Category = "Music", meta = (Categories = "Music.Value"))
-	FGameplayTag HealthPctValue;
 
 	//~Begin APawn / AActor interface
 	virtual void BeginPlay() override;
@@ -92,7 +102,7 @@ public:
 
 protected:
 	/** Finds the music component on our controller. Returns null (and warns once) if there isn't one. */
-	UAdaptiveMusicPlayerComponent* GetMusicComponent();
+	UAdaptiveMusicComponent* GetMusicComponent();
 
 	/** Turns a pushed tag on or off. Safe to call repeatedly: each tag is pushed at most once. */
 	void SetPushedTag(const FGameplayTag& Tag, bool bOn);
@@ -100,10 +110,10 @@ protected:
 	/** Returns the music tag for a weapon, walking up its class hierarchy. */
 	FGameplayTag FindWeaponTag(const AShooterWeapon* Weapon) const;
 
-	/** Pushes the current health value and hurt/dead tags. */
+	/** Pushes the hurt/dead tags for the current health. */
 	void PushHealth();
 
-	/** Removes everything this pawn pushed and clears the health value. */
+	/** Removes everything this pawn pushed. */
 	void ClearAllPushedMusic();
 
 private:
@@ -111,7 +121,7 @@ private:
 	FGameplayTagContainer PushedTags;
 
 	/** The component we pushed into. Kept so EndPlay can clean up after the controller link is gone. */
-	TWeakObjectPtr<UAdaptiveMusicPlayerComponent> CachedMusicComponent;
+	TWeakObjectPtr<UAdaptiveMusicComponent> CachedMusicComponent;
 
 	bool bWarnedNoMusicComponent = false;
 };

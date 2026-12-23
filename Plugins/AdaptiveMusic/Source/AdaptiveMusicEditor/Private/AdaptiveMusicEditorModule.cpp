@@ -5,10 +5,16 @@
 #include "AdaptiveMusicSongDefinition.h"
 #include "ContentBrowserMenuContexts.h"
 #include "Framework/Notifications/NotificationManager.h"
+#include "Framework/Application/SlateApplication.h"
+#include "Framework/Docking/TabManager.h"
 #include "Modules/ModuleManager.h"
+#include "SAdaptiveMusicOverview.h"
 #include "Styling/AppStyle.h"
 #include "ToolMenus.h"
+#include "Widgets/Docking/SDockTab.h"
 #include "Widgets/Notifications/SNotificationList.h"
+#include "WorkspaceMenuStructure.h"
+#include "WorkspaceMenuStructureModule.h"
 
 #define LOCTEXT_NAMESPACE "AdaptiveMusicEditor"
 
@@ -78,11 +84,21 @@ class FAdaptiveMusicEditorModule : public IModuleInterface
 public:
 	virtual void StartupModule() override
 	{
+		FGlobalTabmanager::Get()->RegisterNomadTabSpawner(AdaptiveMusicOverview::TabName, FOnSpawnTab::CreateStatic(&AdaptiveMusicOverview::SpawnTab))
+			.SetDisplayName(LOCTEXT("OverviewTab", "Music Overview"))
+			.SetTooltipText(LOCTEXT("OverviewTab_Tooltip", "Every Music component in the project or level, in one table."))
+			.SetGroup(WorkspaceMenu::GetMenuStructure().GetToolsCategory())
+			.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "ClassIcon.AmbientSound"));
+
 		UToolMenus::RegisterStartupCallback(FSimpleMulticastDelegate::FDelegate::CreateRaw(this, &FAdaptiveMusicEditorModule::RegisterMenus));
 	}
 
 	virtual void ShutdownModule() override
 	{
+		if (FSlateApplication::IsInitialized())
+		{
+			FGlobalTabmanager::Get()->UnregisterNomadTabSpawner(AdaptiveMusicOverview::TabName);
+		}
 		if (UObjectInitialized())
 		{
 			UToolMenus::UnRegisterStartupCallback(this);
@@ -134,6 +150,12 @@ private:
 				FNewToolMenuDelegate::CreateLambda([](UToolMenu* SubMenu)
 				{
 					FToolMenuSection& SubSection = SubMenu->AddSection("AdaptiveMusicActions");
+					SubSection.AddMenuEntry(
+						"AdaptiveMusic_Overview",
+						LOCTEXT("OpenOverview", "Music Overview"),
+						LOCTEXT("OpenOverview_Tooltip", "Every Music component in the project (Global) or the level (Level, live while playing), in one table."),
+						FSlateIcon(FAppStyle::GetAppStyleSetName(), "ClassIcon.AmbientSound"),
+						FUIAction(FExecuteAction::CreateLambda([]() { FGlobalTabmanager::Get()->TryInvokeTab(AdaptiveMusicOverview::TabName); })));
 					SubSection.AddMenuEntry(
 						"AdaptiveMusic_RegenerateAll",
 						LOCTEXT("RegenerateAll", "Regenerate All Songs"),

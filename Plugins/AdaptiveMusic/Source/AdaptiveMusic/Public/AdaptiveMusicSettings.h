@@ -8,7 +8,6 @@
 
 #include "AdaptiveMusicSettings.generated.h"
 
-class UAdaptiveMusicContextSource;
 class USoundClass;
 
 /** Project settings of the adaptive music system (Project Settings > Plugins > Adaptive Music). */
@@ -36,10 +35,6 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category = "Music")
 	TSoftObjectPtr<USoundClass> MusicSoundClass;
 
-	/** Context sources created for every client world (see UAdaptiveMusicContextSource). */
-	UPROPERTY(Config, EditAnywhere, Category = "Music")
-	TArray<TSoftClassPtr<UAdaptiveMusicContextSource>> ContextSources;
-
 	/**
 	 * After a level change, the song that was playing keeps playing this long while nothing asks for a song yet
 	 * (the new level's Music components may stream in a little later). After that, with no request, it fades out.
@@ -48,8 +43,8 @@ public:
 	float LevelChangeGraceSeconds = 3.0f;
 
 	/**
-	 * Shows the music HUD in a corner while playing: what plays and why, its layers, who asks for music, the player's
-	 * music tags, and a log of every change. Console: AdaptiveMusic.HUD 1/0 (-1 = back to this setting).
+	 * Shows the music HUD in a corner while playing: a short feed of what the music just did and why.
+	 * Console: AdaptiveMusic.HUD 1/0 (-1 = back to this setting).
 	 */
 	UPROPERTY(Config, EditAnywhere, Category = "Debug")
 	bool bShowMusicHUD = false;

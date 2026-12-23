@@ -3,7 +3,7 @@
 	"Version": 1,
 	"VersionName": "1.0",
 	"FriendlyName": "Adaptive Music",
-	"Description": "Layered adaptive music driven by gameplay tags and values: stems, variants, sections and quantized rules on Harmonix.",
+	"Description": "Layered adaptive music on Harmonix, driven by Music components that react to gameplay tags and attributes.",
 	"Category": "Audio",
 	"CreatedBy": "",
 	"CreatedByURL": "",
@@ -34,6 +34,10 @@
 		},
 		{
 			"Name": "Metasound",
+			"Enabled": true
+		},
+		{
+			"Name": "GameplayAbilities",
 			"Enabled": true
 		}
 	]

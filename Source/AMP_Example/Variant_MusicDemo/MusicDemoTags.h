@@ -20,6 +20,7 @@ namespace MusicDemoTags
 
 	/** Player state flags. */
 	AMP_EXAMPLE_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Player_State_Airborne);
+	AMP_EXAMPLE_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Player_State_Crouching);
 	AMP_EXAMPLE_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Player_State_Hurt);
 	AMP_EXAMPLE_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Player_State_Dead);
 
@@ -29,5 +30,4 @@ namespace MusicDemoTags
 	AMP_EXAMPLE_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Enemy_Minotaur_Enraged);
 
 	/** Distance (cm) from the minotaur to the player it is engaged with. Not part of the plugin. */
-	AMP_EXAMPLE_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Music_Value_EnemyDistance);
 }

@@ -2,8 +2,7 @@
 
 #include "MusicDemoCharacter.h"
 
-#include "AdaptiveMusicPlayerComponent.h"
-#include "AdaptiveMusicTags.h"
+#include "AdaptiveMusicComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/Controller.h"
 #include "MusicDemoTags.h"
@@ -17,16 +16,17 @@ DEFINE_LOG_CATEGORY_STATIC(LogMusicDemo, Log, All);
 AMusicDemoCharacter::AMusicDemoCharacter()
 {
 	AirborneTag = MusicDemoTags::Player_State_Airborne;
+	CrouchTag = MusicDemoTags::Player_State_Crouching;
+	GetCharacterMovement()->GetNavAgentPropertiesRef().bCanCrouch = true;
 	HurtTag = MusicDemoTags::Player_State_Hurt;
 	DeadTag = MusicDemoTags::Player_State_Dead;
-	HealthPctValue = AdaptiveMusicTags::Music_Value_HealthPct;
 }
 
-UAdaptiveMusicPlayerComponent* AMusicDemoCharacter::GetMusicComponent()
+UAdaptiveMusicComponent* AMusicDemoCharacter::GetMusicComponent()
 {
 	if (AController* PC = GetController())
 	{
-		if (UAdaptiveMusicPlayerComponent* Music = PC->FindComponentByClass<UAdaptiveMusicPlayerComponent>())
+		if (UAdaptiveMusicComponent* Music = PC->FindComponentByClass<UAdaptiveMusicComponent>())
 		{
 			CachedMusicComponent = Music;
 			return Music;
@@ -35,7 +35,7 @@ UAdaptiveMusicPlayerComponent* AMusicDemoCharacter::GetMusicComponent()
 		if (!bWarnedNoMusicComponent)
 		{
 			bWarnedNoMusicComponent = true;
-			UE_LOG(LogMusicDemo, Warning, TEXT("%s: controller %s has no AdaptiveMusicPlayerComponent, so music tags will not be pushed."),
+			UE_LOG(LogMusicDemo, Warning, TEXT("%s: controller %s has no Music component, so music tags will not be pushed."),
 				*GetName(), *PC->GetName());
 		}
 	}
@@ -51,13 +51,13 @@ void AMusicDemoCharacter::SetPushedTag(const FGameplayTag& Tag, bool bOn)
 		return;
 	}
 
-	UAdaptiveMusicPlayerComponent* Music = GetMusicComponent();
+	UAdaptiveMusicComponent* Music = GetMusicComponent();
 	if (!Music)
 	{
 		return;
 	}
 
-	// The player component counts adds/removes, so we must pair them exactly. PushedTags guarantees that.
+	// The Music component counts adds/removes, so we must pair them exactly. PushedTags guarantees that.
 	if (bOn)
 	{
 		Music->AddMusicTag(Tag);
@@ -99,30 +99,18 @@ void AMusicDemoCharacter::PushHealth()
 	const float HealthPct = MaxHP > 0.f ? FMath::Clamp(CurrentHP / MaxHP, 0.f, 1.f) : 0.f;
 	const bool bDead = IsDead();
 
-	if (UAdaptiveMusicPlayerComponent* Music = GetMusicComponent())
-	{
-		if (HealthPctValue.IsValid())
-		{
-			Music->SetMusicValue(HealthPctValue, HealthPct);
-		}
-	}
-
 	SetPushedTag(HurtTag, !bDead && HealthPct <= HurtThreshold);
 	SetPushedTag(DeadTag, bDead);
 }
 
 void AMusicDemoCharacter::ClearAllPushedMusic()
 {
-	UAdaptiveMusicPlayerComponent* Music = GetMusicComponent();
+	UAdaptiveMusicComponent* Music = GetMusicComponent();
 	if (Music)
 	{
 		for (const FGameplayTag& Tag : PushedTags)
 		{
 			Music->RemoveMusicTag(Tag);
-		}
-		if (HealthPctValue.IsValid())
-		{
-			Music->ClearMusicValue(HealthPctValue);
 		}
 	}
 	PushedTags.Reset();
@@ -250,6 +238,11 @@ void AMusicDemoCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInput
 	{
 		Input->BindAction(CycleWeaponAction, ETriggerEvent::Triggered, this, &AMusicDemoCharacter::OnCycleWeaponInput);
 	}
+	if (CrouchAction)
+	{
+		Input->BindAction(CrouchAction, ETriggerEvent::Started, this, &AMusicDemoCharacter::OnCrouchPressed);
+		Input->BindAction(CrouchAction, ETriggerEvent::Completed, this, &AMusicDemoCharacter::OnCrouchReleased);
+	}
 }
 
 void AMusicDemoCharacter::OnCycleWeaponInput(const FInputActionValue& Value)
@@ -292,5 +285,23 @@ void AMusicDemoCharacter::CycleWeapon(int32 Direction)
 		// Unarmed: back to the character's own anims, and an empty ammo counter.
 		MusicDemoWeaponCycling::RestoreDefaultAnimClasses(this, GetFirstPersonMesh());
 		OnBulletCountUpdated.Broadcast(0, 0);
+	}
+}
+
+void AMusicDemoCharacter::OnStartCrouch(float HalfHeightAdjust, float ScaledHalfHeightAdjust)
+{
+	Super::OnStartCrouch(HalfHeightAdjust, ScaledHalfHeightAdjust);
+	if (GetController())
+	{
+		SetPushedTag(CrouchTag, true);
+	}
+}
+
+void AMusicDemoCharacter::OnEndCrouch(float HalfHeightAdjust, float ScaledHalfHeightAdjust)
+{
+	Super::OnEndCrouch(HalfHeightAdjust, ScaledHalfHeightAdjust);
+	if (GetController())
+	{
+		SetPushedTag(CrouchTag, false);
 	}
 }

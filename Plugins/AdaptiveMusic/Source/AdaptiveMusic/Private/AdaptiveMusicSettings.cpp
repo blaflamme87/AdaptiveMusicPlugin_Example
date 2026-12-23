@@ -3,7 +3,6 @@
 
 #include "AdaptiveMusicSettings.h"
 
-#include "AdaptiveMusicContextSource.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AdaptiveMusicSettings)
 

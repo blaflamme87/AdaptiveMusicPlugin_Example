@@ -3,10 +3,8 @@
 #include "MusicDemoCharacter_GAS.h"
 
 #include "AbilitySystemComponent.h"
-#include "AdaptiveMusicSubsystem.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/Controller.h"
-#include "MusicContextSource_AbilitySystem.h"
 #include "MusicDemoAttributeSet.h"
 #include "MusicDemoGE_Damage.h"
 #include "MusicDemoTags.h"
@@ -15,7 +13,6 @@
 #include "InputActionValue.h"
 #include "MusicDemoWeaponCycling.h"
 
-DEFINE_LOG_CATEGORY_STATIC(LogMusicDemoGAS, Log, All);
 
 AMusicDemoCharacter_GAS::AMusicDemoCharacter_GAS()
 {
@@ -27,10 +24,11 @@ AMusicDemoCharacter_GAS::AMusicDemoCharacter_GAS()
 	Attributes = CreateDefaultSubobject<UMusicDemoAttributeSet>(TEXT("Attributes"));
 
 	AirborneTag = MusicDemoTags::Player_State_Airborne;
+	CrouchTag = MusicDemoTags::Player_State_Crouching;
+	GetCharacterMovement()->GetNavAgentPropertiesRef().bCanCrouch = true;
 	HurtTag = MusicDemoTags::Player_State_Hurt;
 	DeadTag = MusicDemoTags::Player_State_Dead;
 	DamageEffectClass = UMusicDemoGE_Damage::StaticClass();
-	MusicContextSourceClass = UMusicContextSource_AbilitySystem::StaticClass();
 }
 
 UAbilitySystemComponent* AMusicDemoCharacter_GAS::GetAbilitySystemComponent() const
@@ -58,67 +56,12 @@ void AMusicDemoCharacter_GAS::BeginPlay()
 
 void AMusicDemoCharacter_GAS::EndPlay(EEndPlayReason::Type EndPlayReason)
 {
-	UnregisterMusicContextSource();
-
 	if (AbilitySystem)
 	{
 		AbilitySystem->GetGameplayAttributeValueChangeDelegate(UMusicDemoAttributeSet::GetHealthAttribute()).Remove(HealthChangedHandle);
 	}
 
 	Super::EndPlay(EndPlayReason);
-}
-
-void AMusicDemoCharacter_GAS::NotifyControllerChanged()
-{
-	Super::NotifyControllerChanged();
-
-	// Music is per local player: only the pawn a local player is driving feeds the music.
-	if (IsLocallyControlled() && IsPlayerControlled())
-	{
-		RegisterMusicContextSource();
-	}
-	else
-	{
-		UnregisterMusicContextSource();
-	}
-}
-
-void AMusicDemoCharacter_GAS::UnPossessed()
-{
-	UnregisterMusicContextSource();
-	Super::UnPossessed();
-}
-
-void AMusicDemoCharacter_GAS::RegisterMusicContextSource()
-{
-	if (MusicContextSource || !MusicContextSourceClass)
-	{
-		return;
-	}
-
-	UAdaptiveMusicSubsystem* Music = UAdaptiveMusicSubsystem::Get(this);
-	if (!Music)
-	{
-		UE_LOG(LogMusicDemoGAS, Warning, TEXT("%s: no AdaptiveMusicSubsystem in this world, so music context is not registered."), *GetName());
-		return;
-	}
-
-	MusicContextSource = NewObject<UAdaptiveMusicContextSource>(this, MusicContextSourceClass);
-	Music->RegisterContextSource(MusicContextSource);
-}
-
-void AMusicDemoCharacter_GAS::UnregisterMusicContextSource()
-{
-	if (!MusicContextSource)
-	{
-		return;
-	}
-
-	if (UAdaptiveMusicSubsystem* Music = UAdaptiveMusicSubsystem::Get(this))
-	{
-		Music->UnregisterContextSource(MusicContextSource);
-	}
-	MusicContextSource = nullptr;
 }
 
 void AMusicDemoCharacter_GAS::SetMusicTag(const FGameplayTag& Tag, bool bOn)
@@ -266,6 +209,11 @@ void AMusicDemoCharacter_GAS::SetupPlayerInputComponent(UInputComponent* PlayerI
 	{
 		Input->BindAction(CycleWeaponAction, ETriggerEvent::Triggered, this, &AMusicDemoCharacter_GAS::OnCycleWeaponInput);
 	}
+	if (CrouchAction)
+	{
+		Input->BindAction(CrouchAction, ETriggerEvent::Started, this, &AMusicDemoCharacter_GAS::OnCrouchPressed);
+		Input->BindAction(CrouchAction, ETriggerEvent::Completed, this, &AMusicDemoCharacter_GAS::OnCrouchReleased);
+	}
 }
 
 void AMusicDemoCharacter_GAS::OnCycleWeaponInput(const FInputActionValue& Value)
@@ -309,4 +257,16 @@ void AMusicDemoCharacter_GAS::CycleWeapon(int32 Direction)
 		MusicDemoWeaponCycling::RestoreDefaultAnimClasses(this, GetFirstPersonMesh());
 		OnBulletCountUpdated.Broadcast(0, 0);
 	}
+}
+
+void AMusicDemoCharacter_GAS::OnStartCrouch(float HalfHeightAdjust, float ScaledHalfHeightAdjust)
+{
+	Super::OnStartCrouch(HalfHeightAdjust, ScaledHalfHeightAdjust);
+	SetMusicTag(CrouchTag, true);
+}
+
+void AMusicDemoCharacter_GAS::OnEndCrouch(float HalfHeightAdjust, float ScaledHalfHeightAdjust)
+{
+	Super::OnEndCrouch(HalfHeightAdjust, ScaledHalfHeightAdjust);
+	SetMusicTag(CrouchTag, false);
 }

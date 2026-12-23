@@ -12,7 +12,8 @@ class UMidiFile;
 class USoundBase;
 
 /**
- * One song: a set of stems (layers x variants) that loop together, plus sections and rules.
+ * One song: a set of stems (layers x variants) that loop together, plus sections and stingers. Purely musical: what
+ * turns layers on and when the song plays is decided by Music components (UAdaptiveMusicComponent).
  * A MetaSound is generated from this asset in the editor (GeneratedMetaSound).
  */
 UCLASS(BlueprintType)
@@ -24,10 +25,6 @@ public:
 	/** Identifies this song (Music.Song.*). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Song", meta = (Categories = "Music.Song"))
 	FGameplayTag SongTag;
-
-	/** Which side's rules drive the layers. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Song")
-	EAdaptiveMusicDriver Driver = EAdaptiveMusicDriver::Player;
 
 	/** Optional tempo map exported from Reason. Without it Bpm/BeatsPerBar/BeatType drive a Metronome clock. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Song|Clock")
@@ -56,15 +53,7 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Song")
 	TArray<FAdaptiveMusicLayer> Layers;
 
-	/** Rules authored inside this song. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Song")
-	TArray<FAdaptiveMusicLayerRule> LayerRules;
-
-	/** Don't apply the director config's GlobalLayerRules to this song. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Song")
-	bool bIgnoreGlobalRules = false;
-
-	/** Used when switching TO this song unless the song rule overrides it. */
+	/** Used when switching TO this song, unless the Music component entry asking for it overrides it. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Song")
 	FAdaptiveMusicTransition TransitionIn;
 

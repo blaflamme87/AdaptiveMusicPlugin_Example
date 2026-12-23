@@ -14,7 +14,6 @@ class UAISenseConfig_Hearing;
 class UAISenseConfig_Damage;
 class UBehaviorTree;
 class UDamageType;
-class UAdaptiveMusicFocusComponent;
 class APlayerState;
 
 /** High-level behavior mode, mirrored into the blackboard as an enum key. */
@@ -125,39 +124,30 @@ protected:
 	FName HomeLocationKey = TEXT("HomeLocation");
 
 	// --- Adaptive music -------------------------------------------------------------------------------
-	// The minotaur drives the music through an AdaptiveMusicFocusComponent on its PAWN (add it in the
-	// Blueprint). Attack engages the target player and adds HuntingFocusTag. Losing the player keeps them
-	// engaged and swaps to SearchingFocusTag. Patrol disengages. With no focus component, this does nothing.
+	// The controller knows nothing about songs. While fighting a player it sets state tags on the pawn (below)
+	// and makes that player the target of every Music component on the pawn, so the music plays for the
+	// player it is after (each player in multiplayer hears only the enemies after them).
 
-	/** Drive the pawn's AdaptiveMusicFocusComponent from the AI state. */
+	/** Make the player being fought the target of the pawn's Music components. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Minotaur|AI|Music")
-	bool bDriveMusicFocus = true;
-
-	/** Focus tag while attacking a player. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Minotaur|AI|Music")
-	FGameplayTag HuntingFocusTag;
-
-	/** Focus tag while investigating after losing a player it was attacking. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Minotaur|AI|Music")
-	FGameplayTag SearchingFocusTag;
-
-	/** Focus value that receives the distance (cm) to the engaged player. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Minotaur|AI|Music", meta = (Categories = "Music.Value"))
-	FGameplayTag DistanceValueTag;
-
-	/** How often (s) the distance value is refreshed while a player is engaged. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Minotaur|AI|Music", meta = (ClampMin = 0.05, Units = "s"))
-	float DistanceUpdateInterval = 0.25f;
+	bool bTargetMusicAtPlayer = true;
 
 	// --- State tags (GAS) ----------------------------------------------------------------------------
 	// While fighting a player, the controller puts state tags on the pawn's ability system component (add one
-	// in the Blueprint): HuntingFocusTag while attacking, SearchingFocusTag after losing them, EnragedTag at
-	// or below EnragedHealthFraction. It knows nothing about music: a Music component on the pawn
-	// (Activation = While Owner Has Tags, modes with Owner Tags) turns those tags into music.
+	// in the Blueprint): HuntingTag while attacking, SearchingTag after losing them, EnragedTag at or below
+	// EnragedHealthFraction. A Music component on the pawn (entries When = Owner Has Tags) turns them into music.
 
 	/** Set the state tags on the pawn's ability system component. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Minotaur|AI|State Tags")
 	bool bSetStateTags = true;
+
+	/** State tag while attacking a player. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Minotaur|AI|State Tags")
+	FGameplayTag HuntingTag;
+
+	/** State tag while investigating after losing a player it was attacking. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Minotaur|AI|State Tags")
+	FGameplayTag SearchingTag;
 
 	/** State tag while fighting at or below EnragedHealthFraction of its health (added on top of Hunting or Searching). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Minotaur|AI|State Tags")
@@ -173,17 +163,11 @@ protected:
 	/** Removes every state tag. */
 	void ClearStateTags();
 
-	/** Finds the focus component on the possessed pawn (null if music isn't set up on it). */
-	UAdaptiveMusicFocusComponent* GetMusicFocus() const;
+	/** Updates the fight state and state tags for the current AI state. Called from SetAIState. */
+	void UpdateFightState();
 
-	/** Applies the music focus for the current state. Called from SetAIState. */
-	void UpdateMusicFocus();
-
-	/** Engages a new player (or none), disengaging the previous one. */
-	void SetMusicEngagedPlayer(APlayerState* NewPlayer);
-
-	/** Timer: writes DistanceValueTag. */
-	void UpdateMusicDistance();
+	/** Makes NewPlayer (or nobody) the target of the pawn's Music components. */
+	void SetMusicTargetPlayer(APlayerState* NewPlayer);
 
 private:
 
@@ -191,10 +175,8 @@ private:
 
 	TWeakObjectPtr<AActor> CurrentTarget;
 
-	/** Player the music focus is engaged with. Survives the player's respawn (PlayerState persists). */
-	TWeakObjectPtr<APlayerState> MusicEngagedPlayer;
-
-	FTimerHandle MusicDistanceTimer;
+	/** Player the pawn's Music components play for. Survives the player's respawn (PlayerState persists). */
+	TWeakObjectPtr<APlayerState> MusicTargetPlayer;
 
 	/** True from the moment it attacks a player until it gives up (drives the state tags). */
 	bool bFightingPlayer = false;

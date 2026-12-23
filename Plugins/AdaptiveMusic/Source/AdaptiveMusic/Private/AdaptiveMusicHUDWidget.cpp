@@ -32,6 +32,8 @@ namespace AdaptiveMusicHUD
 		case EAdaptiveMusicEventKind::TagAdded:   return FLinearColor(0.8f, 1.0f, 0.65f);
 		case EAdaptiveMusicEventKind::TagRemoved: return FLinearColor(0.85f, 0.65f, 0.65f);
 		case EAdaptiveMusicEventKind::Request:    return FLinearColor(0.65f, 0.75f, 1.0f);
+		case EAdaptiveMusicEventKind::Variant:    return FLinearColor(0.55f, 1.0f, 0.85f);
+		case EAdaptiveMusicEventKind::Section:    return FLinearColor(0.85f, 0.7f, 1.0f);
 		default:                                  return FLinearColor(0.8f, 0.8f, 0.8f);
 		}
 	}

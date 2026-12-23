@@ -16,13 +16,14 @@ public class AdaptiveMusic : ModuleRules
 				"Engine",
 				"GameplayTags",			// GameplayTagContainer.h, NativeGameplayTags.h (public headers)
 				"DeveloperSettings",	// UAdaptiveMusicSettings : UDeveloperSettings (public header)
+				"GameplayAbilities",	// FGameplayAttribute in Music component attribute checks (public header)
 			});
 
 		PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{
 				"Projects",				// IPluginManager: register the plugin's Config/Tags folder at startup
-				"NetCore",				// DOREPLIFETIME in the focus / player components
+				"NetCore",				// DOREPLIFETIME in the Music component
 				"AudioExtensions",		// UAudioComponent parameter setters (Set*Parameter, SetFloatArrayParameter)
 				"Harmonix",
 				"HarmonixMidi",			// HarmonixMidi/MidiFile.h, HarmonixMidi/BarMap.h
