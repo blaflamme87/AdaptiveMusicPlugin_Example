@@ -86,7 +86,7 @@ public:
 	{
 		FGlobalTabmanager::Get()->RegisterNomadTabSpawner(AdaptiveMusicOverview::TabName, FOnSpawnTab::CreateStatic(&AdaptiveMusicOverview::SpawnTab))
 			.SetDisplayName(LOCTEXT("OverviewTab", "Music Overview"))
-			.SetTooltipText(LOCTEXT("OverviewTab_Tooltip", "Every Music component in the project or level, in one table."))
+			.SetTooltipText(LOCTEXT("OverviewTab_Tooltip", "Every Adaptive Music component in the project or level, in one table."))
 			.SetGroup(WorkspaceMenu::GetMenuStructure().GetToolsCategory())
 			.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "ClassIcon.AmbientSound"));
 
@@ -153,7 +153,7 @@ private:
 					SubSection.AddMenuEntry(
 						"AdaptiveMusic_Overview",
 						LOCTEXT("OpenOverview", "Music Overview"),
-						LOCTEXT("OpenOverview_Tooltip", "Every Music component in the project (Global) or the level (Level, live while playing), in one table."),
+						LOCTEXT("OpenOverview_Tooltip", "Every Adaptive Music component in the project (Global) or the level (Level, live while playing), in one table."),
 						FSlateIcon(FAppStyle::GetAppStyleSetName(), "ClassIcon.AmbientSound"),
 						FUIAction(FExecuteAction::CreateLambda([]() { FGlobalTabmanager::Get()->TryInvokeTab(AdaptiveMusicOverview::TabName); })));
 					SubSection.AddMenuEntry(

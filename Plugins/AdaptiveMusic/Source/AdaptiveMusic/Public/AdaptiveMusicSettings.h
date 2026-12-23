@@ -9,6 +9,8 @@
 #include "AdaptiveMusicSettings.generated.h"
 
 class USoundClass;
+class UAdaptiveMusicLevelSettings;
+class UWorld;
 
 /** Project settings of the adaptive music system (Project Settings > Plugins > Adaptive Music). */
 UCLASS(Config = Game, DefaultConfig, meta = (DisplayName = "Adaptive Music"))
@@ -22,14 +24,26 @@ public:
 	static const UAdaptiveMusicSettings* Get() { return GetDefault<UAdaptiveMusicSettings>(); }
 
 	/**
-	 * Music States and their priorities: when several Music components ask for a song, the highest priority wins.
-	 * Example: Explore 0, Puzzle 50, Boss 100. A state missing from this table counts as 0.
+	 * Music States and their priorities: when several songs are asked for, the highest priority wins.
+	 * Defaults: Explore 0, Puzzle 50, Combat 75, Boss 100 (the states the plugin ships, see AdaptiveMusicTags.h). Add your
+	 * own Music.State tags here. A state missing from this table counts as 0.
 	 */
 	UPROPERTY(Config, EditAnywhere, Category = "Music", meta = (Categories = "Music.State", ForceInlineRow))
 	TMap<FGameplayTag, int32> MusicStates;
 
 	/** Priority of a Music State (0 if it isn't in MusicStates). */
 	int32 GetStatePriority(const FGameplayTag& State) const;
+
+	/**
+	 * The music of each level: level -> Adaptive Music Level Settings asset (its song, Music State...). A game state
+	 * that implements Adaptive Music Level Settings Provider can override this per game mode.
+	 */
+	UPROPERTY(Config, EditAnywhere, Category = "Level Music")
+	TMap<TSoftObjectPtr<UWorld>, TSoftObjectPtr<UAdaptiveMusicLevelSettings>> LevelMusic;
+
+	/** Level music for every level that isn't in Level Music. Empty = those levels have no level music. */
+	UPROPERTY(Config, EditAnywhere, Category = "Level Music")
+	TSoftObjectPtr<UAdaptiveMusicLevelSettings> DefaultLevelMusic;
 
 	/** Sound class the generated music MetaSounds play on (volume / modulation). Empty = the MetaSound's own class. */
 	UPROPERTY(Config, EditAnywhere, Category = "Music")

@@ -144,8 +144,17 @@ A plugin editor tab to see and tune every Music component in one place, without 
   - Log/HUD: new event kinds Variant ("FM_PalmMuted replaces GT_HeavyGuitars because …") and Section ("Jump to Chorus because …"); layer lines name the Layers Off entry ("… removed because …" / "… back because … ended"). Music Overview: When shows "hold Ns", Song shows "go to X", Layers shows "+Guitar, -Drums, Guitar: PalmMuted".
   - Demo: crouch (`Player.State.Crouching`, C or Left Ctrl, `IA_Crouch` in `IMC_MusicDemo`) on both C++ characters (`CrouchAction`, `CrouchTag`; GAS sets a loose tag, push pushes into the controller's Music component).
 
+- [x] Phase 12 (user request 2026-12-23): level music on the level, and naming.
+  - **Level music**: new data asset `UAdaptiveMusicLevelSettings` (Song, State, priority / transition overrides). Lookup, first match wins: the game state's `IAdaptiveMusicLevelSettingsProvider::GetAdaptiveMusicLevelSettings` (user chose game state over game mode so clients have it), Project Settings > Adaptive Music > `LevelMusic` (level -> asset), `DefaultLevelMusic`. Re-checked every tick in `RefreshLevelMusic`; logged on change ("Level music is …, from …"). Song selection adds it as a candidate with the oldest order (equal-priority entries win). `GetLevelMusic()` on the subsystem. Music Overview's Level header shows it.
+  - **Naming**: the component class stays `UAdaptiveMusicComponent`; its DisplayName "Music" was removed, so Add Component shows "Adaptive Music" and new ones are named `AdaptiveMusic`. Renamed the instances (PCs `MusicPlayer`, minotaur / spider `Music`) and the BpOnly character's `MusicPlayer` variable to `AdaptiveMusic`; all Blueprints compile, saved. Overview strings say "Adaptive Music component".
+  - Comments on every field of the song asset and its types, and every enum value in `AdaptiveMusicTypes.h`.
+  - Done after the build: `/Game/MusicDemo/Audio/LM_MusicDemo` (Gnawing Truth, Explore); Level Music maps Lvl_MusicDemo, _GAS and _BpOnly to it (set with the Config Settings toolset; Python can't see the settings class's properties). `Lvl_MusicDemo_BP` was left out (it doesn't use a demo game mode). "Level music" entry removed from the 3 player controllers. PIE: all three levels play Gnawing Truth "because it is the level music (LM_MusicDemo, from Project Settings), Explore"; on `_GAS` a minotaur fight → outro → Gnawing Truth from the top.
+  - Not tested: the game state provider override (nothing in the demo uses it).
+
+- [ ] Default Music States (user request 2026-12-23): the four shipped states are now native tags (`AdaptiveMusicTags.h`, `AdaptiveMusicTags::State_*`, defined in `AdaptiveMusicSettings.cpp`) and the settings constructor fills Music States with Explore 0, Puzzle 50, Combat 75, Boss 100. Removed the four `Music.State.*` lines from the plugin's `Config/Tags/AdaptiveMusic.ini` (the native tags carry the same comments). Needs a full build. This project's `DefaultGame.ini` already holds the same table, so nothing changes here.
+
 ## Todo (cleanup)
-- [ ] Rename the player controllers' `MusicPlayer` component to `Music` (BP_MusicDemoPlayerController, _BP, _GAS; the BpOnly character's graph casts to it).
+- [x] ~~Rename the player controllers' `MusicPlayer` component to `Music`~~: superseded by Phase 12 (every instance is now `AdaptiveMusic`).
 - [ ] Remove the stale `MusicFocus` instance data on the minotaur placed in `Lvl_FirstPerson`.
 - [ ] Delete the now-empty `BP_MusicDirector` (placed in `LI_MusicDemoArena`), or give it a new job.
 - [ ] Music Overview ideas: clicking a row could expand that entry in the details panel; the Music States map could be a small inline table instead of a collapsed map.

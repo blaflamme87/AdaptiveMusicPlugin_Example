@@ -20,7 +20,7 @@ class UWorld;
 UENUM(BlueprintType)
 enum class EAdaptiveMusicWhen : uint8
 {
-	/** Always (as long as the component has someone to play for). Level music, ambience. */
+	/** Always (as long as the component has someone to play for). A room's ambience, a layer an item always adds. The level's song belongs in its Adaptive Music Level Settings instead. */
 	Always,
 	/**
 	 * While the owner has any of the entry's Tags. The tags are read from the owner's ability system (also a pawn's
@@ -209,8 +209,8 @@ struct FAdaptiveMusicPushedTag
 };
 
 /**
- * The one way anything in the game talks to the music. Add it to any actor: the player controller or pawn (level music,
- * weapon layers, hurt muffle), an enemy, a weapon, a room.
+ * The way anything in the game talks to the music (the level's own song is set in UAdaptiveMusicLevelSettings). Add it to
+ * any actor: the player controller or pawn (weapon layers, hurt muffle), an enemy, a weapon, a room.
  *
  * Who it's for: the players it is interacting with.
  *  - A player's own things are for that player automatically: the player controller, the pawn, the player state, and
@@ -224,7 +224,7 @@ struct FAdaptiveMusicPushedTag
  * Multiplayer: a player's own things are evaluated on that player's machine. Everything else is evaluated on the server
  * (where its tags and attributes are reliable) and only the result replicates.
  */
-UCLASS(Blueprintable, ClassGroup = (Music), meta = (BlueprintSpawnableComponent, DisplayName = "Music"))
+UCLASS(Blueprintable, ClassGroup = (Music), meta = (BlueprintSpawnableComponent))
 class ADAPTIVEMUSIC_API UAdaptiveMusicComponent : public UActorComponent
 {
 	GENERATED_BODY()

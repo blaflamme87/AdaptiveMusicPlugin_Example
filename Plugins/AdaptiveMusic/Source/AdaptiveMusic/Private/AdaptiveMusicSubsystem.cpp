@@ -4,6 +4,7 @@
 #include "AdaptiveMusicSubsystem.h"
 
 #include "AdaptiveMusicComponent.h"
+#include "AdaptiveMusicLevelSettings.h"
 #include "AdaptiveMusicSettings.h"
 #include "AdaptiveMusicSongDefinition.h"
 #include "Engine/Engine.h"
@@ -152,6 +153,32 @@ void UAdaptiveMusicSubsystem::RefreshLocalPlayer()
 	}
 }
 
+UAdaptiveMusicLevelSettings* UAdaptiveMusicSubsystem::GetLevelMusic() const
+{
+	return LevelMusic.Get();
+}
+
+void UAdaptiveMusicSubsystem::RefreshLevelMusic()
+{
+	FString Source;
+	UAdaptiveMusicLevelSettings* Found = UAdaptiveMusicLevelSettings::FindForWorld(GetWorld(), &Source);
+	if (Found != LevelMusic.Get() || Source != LevelMusicSource)
+	{
+		LevelMusic = Found;
+		LevelMusicSource = Source;
+		bStatusDirty = true;
+		if (Found)
+		{
+			AddMusicEvent(EAdaptiveMusicEventKind::Info, FString::Printf(TEXT("Level music is %s (%s), from %s"),
+				*GetNameSafe(Found), Found->Song ? *DisplayName(Found->Song) : TEXT("no song"), *Source));
+		}
+		else
+		{
+			AddMusicEvent(EAdaptiveMusicEventKind::Info, TEXT("This level has no level music"));
+		}
+	}
+}
+
 // ---------------------------------------------------------------------------------------------------------
 // Song selection and mix
 // ---------------------------------------------------------------------------------------------------------
@@ -179,6 +206,23 @@ void UAdaptiveMusicSubsystem::SelectSong(double Now)
 			Best = MoveTemp(Candidate);
 		}
 	};
+
+	// The level's own song (Adaptive Music Level Settings). Oldest possible order: on equal priority any Adaptive Music
+	// component entry wins over it.
+	if (const UAdaptiveMusicLevelSettings* Level = LevelMusic.Get(); Level && Level->Song)
+	{
+		FCandidate Candidate;
+		Candidate.Song = Level->Song;
+		Candidate.Priority = Level->GetPriority();
+		Candidate.Order = -1.0e18;
+		Candidate.Transition = Level->GetTransition();
+		Candidate.Reason = FString::Printf(TEXT("it is the level music (%s, from %s)"), *GetNameSafe(Level), *LevelMusicSource);
+		if (Level->State.IsValid())
+		{
+			Candidate.Reason += FString::Printf(TEXT(", %s"), *LayerName(Level->State));
+		}
+		Consider(MoveTemp(Candidate));
+	}
 
 	// Every entry that applies, of every Music component playing for the local player, may ask for a song.
 	const APlayerController* LocalPlayer = GetLocalPlayerController();
@@ -553,6 +597,7 @@ void UAdaptiveMusicSubsystem::Tick(float DeltaTime)
 	}
 
 	RefreshLocalPlayer();
+	RefreshLevelMusic();
 	TrackCauses();
 	SelectSong(Now);
 	UpdateMix(Now);

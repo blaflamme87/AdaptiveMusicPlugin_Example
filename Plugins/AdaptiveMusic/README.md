@@ -1,7 +1,7 @@
 # Adaptive Music
 
 Layered adaptive music for Unreal Engine 5.9, built on Harmonix. Anything in the game that wants to change the music
-gets a **Music component** and says, in a list of entries, *when* it wants *what*: a song, some layers, a muffle.
+gets an **Adaptive Music component** and says, in a list of entries, *when* it wants *what*: a song, some layers, a muffle.
 Changes land on the beat.
 
 ## Quick start
@@ -10,16 +10,14 @@ Changes land on the beat.
 2. **Make a song.** Create an *Adaptive Music Song Definition* data asset: a MIDI tempo map, and one layer per
    instrument (`Music.Layer.Drums`, `Music.Layer.Guitar`...) with its stem wave. Turn on **Start Enabled** for the
    layers that always play. Right-click the song > **Generate Music MetaSound**.
-3. **Set the priorities.** Project Settings > Plugins > Adaptive Music > **Music States**, for example
-   `Music.State.Explore` 0, `Music.State.Combat` 75, `Music.State.Boss` 100.
-4. **Give the player a Music component.** Add *Music* to your PlayerController Blueprint and add an entry:
-
-   | Name | When | Song | State |
-   |---|---|---|---|
-   | Level music | Always | your song | Music.State.Explore |
-
-   Press Play: the song plays.
-5. **React to the player.** Add more entries to the same component:
+3. **Check the priorities.** The plugin ships four Music States with default priorities: `Music.State.Explore` 0,
+   `Music.State.Puzzle` 50, `Music.State.Combat` 75, `Music.State.Boss` 100. Change them, or add your own
+   `Music.State.*` tags, in Project Settings > Plugins > Adaptive Music > **Music States**. (C++:
+   `AdaptiveMusicTags::State_Explore` and so on, in `AdaptiveMusicTags.h`.)
+4. **Give the level its music.** Create an *Adaptive Music Level Settings* data asset: Song = your song, State =
+   `Music.State.Explore`. In Project Settings > Adaptive Music > **Level Music**, map your level to it (or set it as
+   **Default Level Music** for every level). Press Play: the song plays.
+5. **React to the player.** Add an *Adaptive Music* component to your PlayerController Blueprint and give it entries:
 
    | Name | When | Tags | Asks for |
    |---|---|---|---|
@@ -28,11 +26,11 @@ Changes land on the beat.
 
    The tags come from the player's ability system if you use GAS (nothing else to do), or from **Add Music Tag** /
    **Remove Music Tag** on the component if you don't.
-6. **Let enemies join in.** Give the enemy a Music component with an entry (When = Owner Has Tags `Enemy.Hunting`,
+6. **Let enemies join in.** Give the enemy an Adaptive Music component with an entry (When = Owner Has Tags `Enemy.Hunting`,
    Song = your boss song, State = `Music.State.Boss`). When it engages a player, call **Add Music Target(player)**
    on it; when it gives up, **Remove Music Target**. Its song wins over the level song (Boss 100 > Explore 0), and
    the level song comes back when it stops asking.
-7. **See it.** Tools > **Music Overview** shows every Music component and entry in one table (live while playing).
+7. **See it.** Tools > **Music Overview** shows every Adaptive Music component and entry in one table (live while playing).
    Project Settings > Adaptive Music > **Show Music HUD** prints what the music does and why, in game.
 
 ## The model
@@ -41,8 +39,9 @@ Changes land on the beat.
   into **layers** (Drums, Bass, Guitar...). A layer is on or off and plays one **variant** (a stem) at a time.
   Every stem keeps running, so a layer that comes back is exactly in time.
 - **Songs are purely musical.** They hold no gameplay logic: which song plays and which layers are on is decided by
-  Music components.
-- A **Music component** can sit on any actor: the player controller or pawn (level music, weapon layers, hurt
+  Adaptive Music components.
+- A level's own song comes from its **Adaptive Music Level Settings** asset (see Level music below).
+- An **Adaptive Music component** can sit on any actor: the player controller or pawn (weapon layers, hurt
   muffle), an enemy, a weapon, a trigger box. It has a list of **entries**; every entry that applies adds its
   request (they add up, nothing is exclusive).
 - **Song choice:** of all the entries that apply and ask for a song, the highest priority wins (from its Music
@@ -51,7 +50,28 @@ Changes land on the beat.
 - **Mix:** on top of the playing song's defaults, every applying entry turns on its layers and applies its effect.
   Layers the song doesn't have are ignored. Muffles take the lowest cutoff, volume changes add up.
 
-## Music components
+## Level music
+
+An *Adaptive Music Level Settings* data asset holds a level's music: **Song**, **State** (its priority comes from
+Music States), and, under Advanced, a priority or transition override. It plays like any other song request, so an
+enemy's higher-priority song wins over it and the level song comes back after.
+
+Which asset a level uses, first match wins:
+
+1. **The game state**, if it implements *Adaptive Music Level Settings Provider* (Class Settings > Interfaces) and
+   its **Get Adaptive Music Level Settings** returns an asset. Use it to pick the music per game mode or in code.
+   The game state exists on every machine, so clients get the same answer. It's asked every tick, so it can change
+   during play; return nothing to fall back to the Project Settings.
+2. Project Settings > Adaptive Music > **Level Music**: level -> asset.
+3. Project Settings > Adaptive Music > **Default Level Music**.
+
+The Music Overview's Level view shows which asset the open level uses and where it came from. The music log says it
+too ("Level music is LM_Forest (Forest), from Project Settings").
+
+## Adaptive Music components
+
+The component's class is `UAdaptiveMusicComponent`; in Add Component it's **Adaptive Music**, and a new one is named
+`AdaptiveMusic`.
 
 ### Who it plays for
 
@@ -139,9 +159,9 @@ Songs** does every song. Data validation warns "MetaSound out of date".
 
 ## Music Overview (editor)
 
-**Tools > Music Overview**: every Music component in one table, one row per entry (When, Song, Priority, Layers,
+**Tools > Music Overview**: every Adaptive Music component in one table, one row per entry (When, Song, Priority, Layers,
 Effect). Select a row to edit its component on the right.
-- **Global**: every Blueprint in the project with a Music component. Edits change the Blueprint.
+- **Global**: every Blueprint in the project with an Adaptive Music component. Edits change the Blueprint.
 - **Level**: the actors in the open level; while playing, the running game, live: which entries apply now (**ON**),
   whose song wins, who each plays for. **Apply to Blueprint** copies an instance's entries to its Blueprint, so
   tuning done while playing can be kept.
@@ -152,7 +172,7 @@ Effect). Select a row to edit its component on the right.
 | | |
 |---|---|
 | **Music HUD** | Project Settings > Adaptive Music > Debug > **Show Music HUD**, or `AdaptiveMusic.HUD 1/0` (-1 = back to the setting). A short feed in the top-right corner: "BossTheme plays because Ogre has Enemy.Hunting (Fighting), Boss, priority 100". Tune it in a Widget Blueprint child of `AdaptiveMusicHUDWidget` (Max Lines, Line Lifetime, Font Size, Show Detail Lines) set as **Music HUD Widget Class**. |
-| `AdaptiveMusic.Debug 1` | On-screen state: song, section, bar.beat, active Music components and entries, player tags, each layer and why it's on. |
+| `AdaptiveMusic.Debug 1` | On-screen state: song, section, bar.beat, active Adaptive Music components and entries, player tags, each layer and why it's on. |
 | `AdaptiveMusic.Dump` | Logs the same once (`LogAdaptiveMusic`). |
 | Delegates | On the subsystem (`Get Adaptive Music Subsystem`): **On Music Event** (every log line, with kind and text), **On Music Status Changed** (full snapshot, at most once per tick), On Song Changed, On Section Changed. **Get Music Status** / **Get Recent Music Events** on demand. |
 
@@ -170,9 +190,10 @@ Widget Class**.
 
 ## Troubleshooting
 
-- **Nothing plays.** No Music component asks for a song for your player: check that the player controller (or pawn)
-  has an entry with a Song that applies. **Music Overview > Level** while playing shows which entries are ON. On a
-  dedicated server music is off by design.
+- **Nothing plays.** Nothing asks for a song: check the level has level music (the Music Overview's Level view shows
+  it; Project Settings > Adaptive Music > Level Music, or the game state's provider), or that some Adaptive Music
+  component has an entry with a Song that applies (**Music Overview > Level** while playing shows which entries are
+  ON). On a dedicated server music is off by design.
 - **An enemy's entries never apply.** It has no target: call Add Music Target with the player it engages (on the
   server). Music Overview shows "Plays for: nobody".
 - **A tag entry never applies.** The tag must be on the owner (its ability system, or Add Music Tag on this

@@ -15,6 +15,7 @@ class AActor;
 class APlayerController;
 class APlayerState;
 class UAdaptiveMusicComponent;
+class UAdaptiveMusicLevelSettings;
 class UAdaptiveMusicSongDefinition;
 class USoundBase;
 class UAudioComponent;
@@ -250,6 +251,10 @@ public:
 	const FAdaptiveMusicDesiredSong& GetDesiredSong() const { return DesiredSong; }
 
 	const FAdaptiveMusicMixState& GetMixState() const { return MixState; }
+
+	/** The level music settings in use (see UAdaptiveMusicLevelSettings for where they come from), or null. */
+	UFUNCTION(BlueprintPure, Category = "Music")
+	UAdaptiveMusicLevelSettings* GetLevelMusic() const;
 
 	/** The local player's tags, as Music components read them (updated every tick). */
 	const FGameplayTagContainer& GetLocalPlayerTags() const { return LocalPlayerTags; }
@@ -497,6 +502,12 @@ private:
 
 	/** Music time of the last level change (the playing song is held for LevelChangeGraceSeconds after it). */
 	double WorldChangedTime = -1.0e18;
+
+	/** The level music settings in use, and where they came from (re-checked every tick; logged when they change). */
+	TWeakObjectPtr<UAdaptiveMusicLevelSettings> LevelMusic;
+	FString LevelMusicSource;
+	/** Updates LevelMusic for the current world. */
+	void RefreshLevelMusic();
 
 	/** Registered Music components (any actor). */
 	TArray<TWeakObjectPtr<UAdaptiveMusicComponent>> MusicComponents;

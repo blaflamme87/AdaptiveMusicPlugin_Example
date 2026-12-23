@@ -5,6 +5,7 @@
 #include "AdaptiveMusicComponent.h"
 #include "AdaptiveMusicSettings.h"
 #include "AdaptiveMusicSongDefinition.h"
+#include "AdaptiveMusicLevelSettings.h"
 #include "AdaptiveMusicSubsystem.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AttributeSet.h"
@@ -411,7 +412,7 @@ namespace AdaptiveMusicOverviewPrivate
 			{
 				return FText::GetEmpty();
 			}
-			return Row->ComponentName == TEXT("Music")
+			return Row->ComponentName == TEXT("AdaptiveMusic")
 				? FText::FromString(Row->OwnerName)
 				: FText::FromString(FString::Printf(TEXT("%s . %s"), *Row->OwnerName, *Row->ComponentName));
 		}
@@ -576,10 +577,10 @@ namespace AdaptiveMusicOverviewPrivate
 					.OnValueChanged(this, &SAdaptiveMusicOverview::OnModeChanged)
 					+ SSegmentedControl<EViewMode>::Slot(EViewMode::Global)
 						.Text(LOCTEXT("GlobalView", "Global"))
-						.ToolTip(LOCTEXT("GlobalView_Tip", "Every Blueprint in the project with a Music component. Edits change the Blueprint."))
+						.ToolTip(LOCTEXT("GlobalView_Tip", "Every Blueprint in the project with an Adaptive Music component. Edits change the Blueprint."))
 					+ SSegmentedControl<EViewMode>::Slot(EViewMode::Level)
 						.Text(LOCTEXT("LevelView", "Level"))
-						.ToolTip(LOCTEXT("LevelView_Tip", "The actors in the open level with a Music component; the running game while playing (updates live)."))
+						.ToolTip(LOCTEXT("LevelView_Tip", "The actors in the open level with an Adaptive Music component; the running game while playing (updates live)."))
 				]
 				+ SHorizontalBox::Slot()
 				.FillWidth(1.0f)
@@ -607,7 +608,7 @@ namespace AdaptiveMusicOverviewPrivate
 				[
 					SNew(SButton)
 					.Text(LOCTEXT("Refresh", "Refresh"))
-					.ToolTipText(LOCTEXT("Refresh_Tip", "Find the Music components again."))
+					.ToolTipText(LOCTEXT("Refresh_Tip", "Find the Adaptive Music components again."))
 					.OnClicked(this, &SAdaptiveMusicOverview::OnRefreshClicked)
 				]
 			]
@@ -710,7 +711,7 @@ namespace AdaptiveMusicOverviewPrivate
 		{
 			HeaderRow->AddColumn(SHeaderRow::Column(Id).DefaultLabel(Label).FillWidth(Fill).DefaultTooltip(Tip));
 		};
-		Add(Columns::Owner, LOCTEXT("Col_Owner", "Owner"), 1.7f, LOCTEXT("Col_Owner_Tip", "Blueprint (Global) or actor (Level) with the Music component. Double-click to open it."));
+		Add(Columns::Owner, LOCTEXT("Col_Owner", "Owner"), 1.7f, LOCTEXT("Col_Owner_Tip", "Blueprint (Global) or actor (Level) with the Adaptive Music component. Double-click to open it."));
 		if (Mode == EViewMode::Level)
 		{
 			Add(Columns::PlaysFor, LOCTEXT("Col_PlaysFor", "Plays for"), 0.9f, LOCTEXT("Col_PlaysFor_Tip", "The players it plays for: its owning player, plus its music targets."));
@@ -1041,14 +1042,20 @@ namespace AdaptiveMusicOverviewPrivate
 		}
 		if (Mode == EViewMode::Global)
 		{
-			return FText::Format(LOCTEXT("GlobalHeader", "{0} Music components in Blueprints. Select a row to edit its component on the right; double-click to open the Blueprint."), NumComponents);
+			return FText::Format(LOCTEXT("GlobalHeader", "{0} Adaptive Music components in Blueprints. Select a row to edit its component on the right; double-click to open the Blueprint."), NumComponents);
 		}
 		const UWorld* World = FoundWorld.Get();
 		const bool bPlaying = World && World->IsGameWorld();
+		FString LevelMusicSource;
+		const UAdaptiveMusicLevelSettings* LevelMusic = UAdaptiveMusicLevelSettings::FindForWorld(World, &LevelMusicSource);
+		const FText LevelMusicText = LevelMusic
+			? FText::Format(LOCTEXT("LevelMusicLine", "Level music: {0} ({1}), from {2}."), FText::FromString(LevelMusic->GetName()),
+				FText::FromString(LevelMusic->Song ? LevelMusic->Song->GetName() : FString(TEXT("no song"))), FText::FromString(LevelMusicSource))
+			: LOCTEXT("NoLevelMusicLine", "No level music (Project Settings > Adaptive Music > Level Music).");
 		return FText::Format(bPlaying
-				? LOCTEXT("LevelHeaderPlay", "{0} Music components in the running game ({1}). Updates live; changes are lost when Play stops unless you Apply to Blueprint.")
-				: LOCTEXT("LevelHeaderEdit", "{0} Music components in {1}. Press Play to see them update live."),
-			NumComponents, FText::FromString(World ? World->GetMapName() : FString(TEXT("no level"))));
+				? LOCTEXT("LevelHeaderPlay", "{0} Adaptive Music components in the running game ({1}). Updates live; changes are lost when Play stops unless you Apply to Blueprint.\n{2}")
+				: LOCTEXT("LevelHeaderEdit", "{0} Adaptive Music components in {1}. Press Play to see them update live.\n{2}"),
+			NumComponents, FText::FromString(World ? World->GetMapName() : FString(TEXT("no level"))), LevelMusicText);
 	}
 
 	FText SAdaptiveMusicOverview::GetDetailsTitle() const
@@ -1056,7 +1063,7 @@ namespace AdaptiveMusicOverviewPrivate
 		const UAdaptiveMusicComponent* Selected = SelectedComponent.Get();
 		if (!Selected)
 		{
-			return LOCTEXT("NoSelection", "Select a row to edit its Music component.");
+			return LOCTEXT("NoSelection", "Select a row to edit its Adaptive Music component.");
 		}
 		for (const FFoundComponent& Item : Found)
 		{

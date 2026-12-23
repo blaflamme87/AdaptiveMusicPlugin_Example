@@ -18,21 +18,23 @@ music code at all.
 
 ## 1. What the music does
 
-Every piece of music logic is an **entry** on a **Music component**. Open **Tools > Music Overview** to see them
+Every piece of music logic is an **entry** on an **Adaptive Music component**. Open **Tools > Music Overview** to see them
 all in one table (and live while playing).
 
-**The player** (Music component `MusicPlayer` on each of the three player controllers):
+**The level** (`LM_MusicDemo`, an Adaptive Music Level Settings asset): **Gnawing Truth** (`SONG_GnawingTruth`), Music
+State Explore (priority 0). Project Settings > Adaptive Music > Level Music maps all three demo levels to it.
+
+**The player** (Adaptive Music component `AdaptiveMusic` on each of the three player controllers):
 
 | Entry | When | Asks for |
 |---|---|---|
-| Level music | Always | **Gnawing Truth** (`SONG_GnawingTruth`), Music State Explore (priority 0) |
 | Armed | Owner has `Player.Weapon` (any weapon in hand) | Guitar layer |
 | Launcher | Owner has `Player.Weapon.Launcher` | Solo layer (only Sawing Truth has one) |
 | Crouched | Owner has `Player.State.Crouching` | Variants: Guitar → `PalmMuted` (Gnawing Truth's `GT_MutedHeavyGuitars`) |
 | Hurt | Owner has `Player.State.Hurt` | Muffle to 1000 Hz |
 | Dead | Owner has `Player.State.Dead` | Muffle to 400 Hz, immediately |
 
-**The minotaur** (`BP_CosmicMinotaur`, Music component `Music`):
+**The minotaur** (`BP_CosmicMinotaur`, Adaptive Music component `AdaptiveMusic`):
 
 | Entry | When | Asks for |
 |---|---|---|
@@ -43,7 +45,7 @@ all in one table (and live while playing).
 Hunting's Hold For keeps the guitars in for 2 s after he loses sight of you behind a pillar, so a glimpse doesn't
 flicker them out and back in.
 
-**Fire Spiders** (`BP_FireSpider`, Music component `Music`): Hunting (`Enemy.Hunting` or `Enemy.Minotaur.Searching`)
+**Fire Spiders** (`BP_FireSpider`, Adaptive Music component `AdaptiveMusic`): Hunting (`Enemy.Hunting` or `Enemy.Minotaur.Searching`)
 → Lead layer. Only Gnawing Truth has a Lead layer.
 
 What you hear:
@@ -77,20 +79,20 @@ weapon Blueprints inherit their parent's tag.
 ```
 Gameplay event ──► AMusicDemoCharacter_GAS ──► its AbilitySystemComponent (loose tags, Health attribute)
                                                          ▲
-Player controller's Music component ── reads every 0.1 s ┘   (controller → its pawn → the pawn's ability system)
+Player controller's Adaptive Music component ── reads every 0.1 s ┘   (controller → its pawn → the pawn's ability system)
 ```
 
 - The character never talks to the music. It sets **loose tags** on its own ability system (`SetMusicTag`, count 1
   or 0) when the weapon in hand changes, when it jumps or lands, and when health changes (Hurt, Dead). Health lives
   in `UMusicDemoAttributeSet`; damage and healing go through a gameplay effect.
-- The player controller's Music component reads its pawn's tags by itself, so the entries above just work.
+- The player controller's Adaptive Music component reads its pawn's tags by itself, so the entries above just work.
 - **Cleanup is free:** the ability system lives on the pawn, so its tags die with it, and the next pawn starts clean.
 - Entries could also read the **attributes** directly (Attribute Checks, e.g. `Health < 0.3` of `MaxHealth`).
 
 ## 4. No GAS, C++: push
 
 ```
-Gameplay event ──► AMusicDemoCharacter ──► Music component on its PlayerController
+Gameplay event ──► AMusicDemoCharacter ──► Adaptive Music component on its PlayerController
                    AddMusicTag / RemoveMusicTag
 ```
 
@@ -98,18 +100,18 @@ Gameplay event ──► AMusicDemoCharacter ──► Music component on its Pl
 - Same events as the GAS character, but it calls **Add Music Tag** / **Remove Music Tag**.
 - **Tags are counted**, so every add needs exactly one remove. The character keeps a `PushedTags` container and only
   pushes a tag when its state actually changes (`SetPushedTag`).
-- **Cleanup is your job.** The controller (and its Music component) outlives the pawn, so anything the pawn pushed
+- **Cleanup is your job.** The controller (and its Adaptive Music component) outlives the pawn, so anything the pawn pushed
   would stay after death. `UnPossessed()` calls `ClearAllPushedMusic()` **before** `Super` (afterwards the
   controller is gone), and `EndPlay()` calls it again for pawns destroyed while still possessed.
 
 ## 5. Blueprint only: push from a graph
 
 The same push approach in `BP_MusicCharacter_BpOnly` (parent: engine `Character`), with
-`BP_MusicDemoGameMode_BP`, `BP_MusicDemoPlayerController_BP` (holds the `MusicPlayer` component, respawns the
+`BP_MusicDemoGameMode_BP`, `BP_MusicDemoPlayerController_BP` (holds the `AdaptiveMusic` component, respawns the
 character) and `UI_MusicDemoHUD_BP`.
 
 - Graph functions, one for one with the C++ character: `SetPushedTag`, `PushHealth`, `FindWeaponTag`,
-  `ClearAllPushedMusic`. `MusicPlayer` is cached in **Event Possessed** with **Get Component By Class** on the new
+  `ClearAllPushedMusic`. `AdaptiveMusic` is cached in **Event Possessed** with **Get Component By Class** on the new
   controller.
 - Weapon tags from the `ShooterWeaponHolder` interface events (`OnWeaponActivated` / `OnWeaponDeactivated`); Hurt and
   Dead from **Event AnyDamage** and `ReceiveHeal`; Crouching from **On Start Crouch** / **On End Crouch** (the
@@ -120,7 +122,7 @@ character) and `UI_MusicDemoHUD_BP`.
 
 | | GAS (pull) | Push (C++ or Blueprint) |
 |---|---|---|
-| State lives on | The pawn's ability system | The controller's Music component |
+| State lives on | The pawn's ability system | The controller's Adaptive Music component |
 | Character knows about music? | No | Yes |
 | Tag change reaches the music | Within 0.1 s (Check Interval) | Immediately |
 | Attributes (health) | Entries read them directly | Push a tag instead (Hurt) |
@@ -130,19 +132,19 @@ character) and `UI_MusicDemoHUD_BP`.
 1. Define the tag (C++ `UE_DEFINE_GAMEPLAY_TAG` or `Config/Tags/MusicDemo.ini`).
 2. Make it happen: **GAS**: add it to the ability system (loose tag, or granted by an effect or ability). **Push**:
    `SetPushedTag(Tag, true/false)` where the state changes, and make sure every on has an off.
-3. Add an entry to the player controllers' Music component: When = Owner Has Tags, the tag, and what it asks for.
+3. Add an entry to the player controllers' Adaptive Music component: When = Owner Has Tags, the tag, and what it asks for.
    Or edit all three at once from the Music Overview.
 
 ---
 
 ## 7. Enemies: music that plays for the player they're after
 
-An enemy's Music component plays only for its **targets**. The enemy AI controller (`AMinotaurAIController`, also
+An enemy's Adaptive Music component plays only for its **targets**. The enemy AI controller (`AMinotaurAIController`, also
 the parent of the spiders' controller) does two things while it fights a player, and knows nothing about songs:
 
 | AI does | Music calls | Music result |
 |---|---|---|
-| Spots the player | `AddMusicTarget(player)` on the pawn's Music components; state tag `Enemy.Hunting` | Sawing Truth takes over (minotaur) / Lead comes in (spider) |
+| Spots the player | `AddMusicTarget(player)` on the pawn's Adaptive Music components; state tag `Enemy.Hunting` | Sawing Truth takes over (minotaur) / Lead comes in (spider) |
 | Loses sight, searches | `Enemy.Minotaur.Searching` instead of Hunting | Guitars out, Sawing Truth keeps going |
 | Gives up | `RemoveMusicTarget(player)`; tags cleared | Gnawing Truth resumes |
 | Dies | unpossessed → target removed, tags cleared | Gnawing Truth resumes |

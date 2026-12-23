@@ -8,76 +8,29 @@
   </component>
   <component name="ChangeListManager">
     <list default="true" id="3fd78a1c-d9a2-4d7c-b01a-4eb3cc6abf63" name="Changes" comment="">
-      <change afterPath="$PROJECT_DIR$/Content/MusicDemo/Audio/GnawingTruth/GT_MutedHeavyGuitars.uasset" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/Content/MusicDemo/Audio/SawingTruth/ST_OutroStinger.uasset" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/Content/MusicDemo/Audio/SawingTruth/ST_OutroStingerTempoMap.uasset" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/Content/MusicDemo/Input/IA_Crouch.uasset" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/Content/MusicDemo/UI/WBP_MusicHUD.uasset" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/Content/MusicDemo/Audio/LM_MusicDemo.uasset" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/.idea/.idea.AMP_Example.dir/.idea/workspace.xml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/.idea.AMP_Example.dir/.idea/workspace.xml" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/Config/DefaultEngine.ini" beforeDir="false" afterPath="$PROJECT_DIR$/Config/DefaultEngine.ini" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/Config/DefaultGame.ini" beforeDir="false" afterPath="$PROJECT_DIR$/Config/DefaultGame.ini" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/Config/DefaultGameplayTags.ini" beforeDir="false" />
-      <change beforePath="$PROJECT_DIR$/Config/Tags/MusicDemo.ini" beforeDir="false" afterPath="$PROJECT_DIR$/Config/Tags/MusicDemo.ini" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/Content/Characters/FireSpider/Blueprints/BP_FireSpider.uasset" beforeDir="false" afterPath="$PROJECT_DIR$/Content/Characters/FireSpider/Blueprints/BP_FireSpider.uasset" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/Content/Characters/Minotaur/Blueprints/BP_CosmicMinotaur.uasset" beforeDir="false" afterPath="$PROJECT_DIR$/Content/Characters/Minotaur/Blueprints/BP_CosmicMinotaur.uasset" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/Content/FirstPerson/Blueprints/BPC_PlayerNoise.uasset" beforeDir="false" afterPath="$PROJECT_DIR$/Content/FirstPerson/Blueprints/BPC_PlayerNoise.uasset" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/Content/MusicDemo/Audio/GnawingTruth/MSS_GnawingTruth.uasset" beforeDir="false" afterPath="$PROJECT_DIR$/Content/MusicDemo/Audio/GnawingTruth/MSS_GnawingTruth.uasset" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/Content/MusicDemo/Audio/GnawingTruth/SONG_GnawingTruth.uasset" beforeDir="false" afterPath="$PROJECT_DIR$/Content/MusicDemo/Audio/GnawingTruth/SONG_GnawingTruth.uasset" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/Content/MusicDemo/Audio/MusicDirector_Demo.uasset" beforeDir="false" />
-      <change beforePath="$PROJECT_DIR$/Content/MusicDemo/Audio/SawingTruth/SONG_SawingTruth.uasset" beforeDir="false" afterPath="$PROJECT_DIR$/Content/MusicDemo/Audio/SawingTruth/SONG_SawingTruth.uasset" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/Content/MusicDemo/Blueprints/BP_MusicCharacter.uasset" beforeDir="false" afterPath="$PROJECT_DIR$/Content/MusicDemo/Blueprints/BP_MusicCharacter.uasset" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/Content/MusicDemo/Blueprints/BP_MusicCharacter_BpOnly.uasset" beforeDir="false" afterPath="$PROJECT_DIR$/Content/MusicDemo/Blueprints/BP_MusicCharacter_BpOnly.uasset" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/Content/MusicDemo/Blueprints/BP_MusicCharacter_GAS.uasset" beforeDir="false" afterPath="$PROJECT_DIR$/Content/MusicDemo/Blueprints/BP_MusicCharacter_GAS.uasset" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/Content/MusicDemo/Blueprints/BP_MusicDemoPlayerController.uasset" beforeDir="false" afterPath="$PROJECT_DIR$/Content/MusicDemo/Blueprints/BP_MusicDemoPlayerController.uasset" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/Content/MusicDemo/Blueprints/BP_MusicDemoPlayerController_BP.uasset" beforeDir="false" afterPath="$PROJECT_DIR$/Content/MusicDemo/Blueprints/BP_MusicDemoPlayerController_BP.uasset" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/Content/MusicDemo/Blueprints/BP_MusicDemoPlayerController_GAS.uasset" beforeDir="false" afterPath="$PROJECT_DIR$/Content/MusicDemo/Blueprints/BP_MusicDemoPlayerController_GAS.uasset" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/Content/MusicDemo/Blueprints/BP_MusicDirector.uasset" beforeDir="false" afterPath="$PROJECT_DIR$/Content/MusicDemo/Blueprints/BP_MusicDirector.uasset" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/Content/MusicDemo/Input/IMC_MusicDemo.uasset" beforeDir="false" afterPath="$PROJECT_DIR$/Content/MusicDemo/Input/IMC_MusicDemo.uasset" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/Docs/AdaptiveMusic_Redesign.md" beforeDir="false" afterPath="$PROJECT_DIR$/Docs/AdaptiveMusic_Redesign.md" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/Docs/Gameplay_Reference.md" beforeDir="false" afterPath="$PROJECT_DIR$/Docs/Gameplay_Reference.md" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/Docs/MusicDemo_TwoWays.md" beforeDir="false" afterPath="$PROJECT_DIR$/Docs/MusicDemo_TwoWays.md" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/GameDesignDoc.md" beforeDir="false" afterPath="$PROJECT_DIR$/GameDesignDoc.md" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/Plugins/AdaptiveMusic/AdaptiveMusic.uplugin" beforeDir="false" afterPath="$PROJECT_DIR$/Plugins/AdaptiveMusic/AdaptiveMusic.uplugin" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/Plugins/AdaptiveMusic/Config/Tags/AdaptiveMusic.ini" beforeDir="false" afterPath="$PROJECT_DIR$/Plugins/AdaptiveMusic/Config/Tags/AdaptiveMusic.ini" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/Plugins/AdaptiveMusic/README.md" beforeDir="false" afterPath="$PROJECT_DIR$/Plugins/AdaptiveMusic/README.md" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/Plugins/AdaptiveMusic/Source/AdaptiveMusic/AdaptiveMusic.Build.cs" beforeDir="false" afterPath="$PROJECT_DIR$/Plugins/AdaptiveMusic/Source/AdaptiveMusic/AdaptiveMusic.Build.cs" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/Plugins/AdaptiveMusic/Source/AdaptiveMusic/Private/AdaptiveMusicComponent.cpp" beforeDir="false" afterPath="$PROJECT_DIR$/Plugins/AdaptiveMusic/Source/AdaptiveMusic/Private/AdaptiveMusicComponent.cpp" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/Plugins/AdaptiveMusic/Source/AdaptiveMusic/Private/AdaptiveMusicContextSource.cpp" beforeDir="false" />
-      <change beforePath="$PROJECT_DIR$/Plugins/AdaptiveMusic/Source/AdaptiveMusic/Private/AdaptiveMusicDirectorComponent.cpp" beforeDir="false" />
-      <change beforePath="$PROJECT_DIR$/Plugins/AdaptiveMusic/Source/AdaptiveMusic/Private/AdaptiveMusicDirectorConfig.cpp" beforeDir="false" />
-      <change beforePath="$PROJECT_DIR$/Plugins/AdaptiveMusic/Source/AdaptiveMusic/Private/AdaptiveMusicFocusComponent.cpp" beforeDir="false" />
-      <change beforePath="$PROJECT_DIR$/Plugins/AdaptiveMusic/Source/AdaptiveMusic/Private/AdaptiveMusicHUDWidget.cpp" beforeDir="false" afterPath="$PROJECT_DIR$/Plugins/AdaptiveMusic/Source/AdaptiveMusic/Private/AdaptiveMusicHUDWidget.cpp" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/Plugins/AdaptiveMusic/Source/AdaptiveMusic/Private/AdaptiveMusicPlayerComponent.cpp" beforeDir="false" />
-      <change beforePath="$PROJECT_DIR$/Plugins/AdaptiveMusic/Source/AdaptiveMusic/Private/AdaptiveMusicRuleEvaluator.cpp" beforeDir="false" />
       <change beforePath="$PROJECT_DIR$/Plugins/AdaptiveMusic/Source/AdaptiveMusic/Private/AdaptiveMusicSettings.cpp" beforeDir="false" afterPath="$PROJECT_DIR$/Plugins/AdaptiveMusic/Source/AdaptiveMusic/Private/AdaptiveMusicSettings.cpp" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/Plugins/AdaptiveMusic/Source/AdaptiveMusic/Private/AdaptiveMusicSubsystem.cpp" beforeDir="false" afterPath="$PROJECT_DIR$/Plugins/AdaptiveMusic/Source/AdaptiveMusic/Private/AdaptiveMusicSubsystem.cpp" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/Plugins/AdaptiveMusic/Source/AdaptiveMusic/Private/AdaptiveMusicSubsystem_Events.cpp" beforeDir="false" afterPath="$PROJECT_DIR$/Plugins/AdaptiveMusic/Source/AdaptiveMusic/Private/AdaptiveMusicSubsystem_Events.cpp" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/Plugins/AdaptiveMusic/Source/AdaptiveMusic/Private/AdaptiveMusicSubsystem_Playback.cpp" beforeDir="false" afterPath="$PROJECT_DIR$/Plugins/AdaptiveMusic/Source/AdaptiveMusic/Private/AdaptiveMusicSubsystem_Playback.cpp" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/Plugins/AdaptiveMusic/Source/AdaptiveMusic/Private/AdaptiveMusicTags.cpp" beforeDir="false" />
       <change beforePath="$PROJECT_DIR$/Plugins/AdaptiveMusic/Source/AdaptiveMusic/Public/AdaptiveMusicComponent.h" beforeDir="false" afterPath="$PROJECT_DIR$/Plugins/AdaptiveMusic/Source/AdaptiveMusic/Public/AdaptiveMusicComponent.h" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/Plugins/AdaptiveMusic/Source/AdaptiveMusic/Public/AdaptiveMusicContextSource.h" beforeDir="false" />
-      <change beforePath="$PROJECT_DIR$/Plugins/AdaptiveMusic/Source/AdaptiveMusic/Public/AdaptiveMusicDirectorComponent.h" beforeDir="false" />
-      <change beforePath="$PROJECT_DIR$/Plugins/AdaptiveMusic/Source/AdaptiveMusic/Public/AdaptiveMusicDirectorConfig.h" beforeDir="false" />
-      <change beforePath="$PROJECT_DIR$/Plugins/AdaptiveMusic/Source/AdaptiveMusic/Public/AdaptiveMusicFocusComponent.h" beforeDir="false" />
-      <change beforePath="$PROJECT_DIR$/Plugins/AdaptiveMusic/Source/AdaptiveMusic/Public/AdaptiveMusicPlayerComponent.h" beforeDir="false" />
-      <change beforePath="$PROJECT_DIR$/Plugins/AdaptiveMusic/Source/AdaptiveMusic/Public/AdaptiveMusicRuleEvaluator.h" beforeDir="false" />
       <change beforePath="$PROJECT_DIR$/Plugins/AdaptiveMusic/Source/AdaptiveMusic/Public/AdaptiveMusicSettings.h" beforeDir="false" afterPath="$PROJECT_DIR$/Plugins/AdaptiveMusic/Source/AdaptiveMusic/Public/AdaptiveMusicSettings.h" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/Plugins/AdaptiveMusic/Source/AdaptiveMusic/Public/AdaptiveMusicSongDefinition.h" beforeDir="false" afterPath="$PROJECT_DIR$/Plugins/AdaptiveMusic/Source/AdaptiveMusic/Public/AdaptiveMusicSongDefinition.h" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/Plugins/AdaptiveMusic/Source/AdaptiveMusic/Public/AdaptiveMusicSubsystem.h" beforeDir="false" afterPath="$PROJECT_DIR$/Plugins/AdaptiveMusic/Source/AdaptiveMusic/Public/AdaptiveMusicSubsystem.h" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/Plugins/AdaptiveMusic/Source/AdaptiveMusic/Public/AdaptiveMusicTags.h" beforeDir="false" />
       <change beforePath="$PROJECT_DIR$/Plugins/AdaptiveMusic/Source/AdaptiveMusic/Public/AdaptiveMusicTypes.h" beforeDir="false" afterPath="$PROJECT_DIR$/Plugins/AdaptiveMusic/Source/AdaptiveMusic/Public/AdaptiveMusicTypes.h" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/Plugins/AdaptiveMusic/Source/AdaptiveMusicEditor/AdaptiveMusicEditor.Build.cs" beforeDir="false" afterPath="$PROJECT_DIR$/Plugins/AdaptiveMusic/Source/AdaptiveMusicEditor/AdaptiveMusicEditor.Build.cs" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/Plugins/AdaptiveMusic/Source/AdaptiveMusicEditor/Private/AdaptiveMusicEditorModule.cpp" beforeDir="false" afterPath="$PROJECT_DIR$/Plugins/AdaptiveMusic/Source/AdaptiveMusicEditor/Private/AdaptiveMusicEditorModule.cpp" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/Source/AMP_Example/Variant_Minotaur/AI/MinotaurAIController.cpp" beforeDir="false" afterPath="$PROJECT_DIR$/Source/AMP_Example/Variant_Minotaur/AI/MinotaurAIController.cpp" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/Source/AMP_Example/Variant_Minotaur/AI/MinotaurAIController.h" beforeDir="false" afterPath="$PROJECT_DIR$/Source/AMP_Example/Variant_Minotaur/AI/MinotaurAIController.h" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/Source/AMP_Example/Variant_MusicDemo/MusicContextSource_AbilitySystem.cpp" beforeDir="false" />
-      <change beforePath="$PROJECT_DIR$/Source/AMP_Example/Variant_MusicDemo/MusicContextSource_AbilitySystem.h" beforeDir="false" />
-      <change beforePath="$PROJECT_DIR$/Source/AMP_Example/Variant_MusicDemo/MusicDemoAttributeSet.h" beforeDir="false" afterPath="$PROJECT_DIR$/Source/AMP_Example/Variant_MusicDemo/MusicDemoAttributeSet.h" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/Source/AMP_Example/Variant_MusicDemo/MusicDemoCharacter.cpp" beforeDir="false" afterPath="$PROJECT_DIR$/Source/AMP_Example/Variant_MusicDemo/MusicDemoCharacter.cpp" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/Source/AMP_Example/Variant_MusicDemo/MusicDemoCharacter.h" beforeDir="false" afterPath="$PROJECT_DIR$/Source/AMP_Example/Variant_MusicDemo/MusicDemoCharacter.h" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/Source/AMP_Example/Variant_MusicDemo/MusicDemoCharacter_GAS.cpp" beforeDir="false" afterPath="$PROJECT_DIR$/Source/AMP_Example/Variant_MusicDemo/MusicDemoCharacter_GAS.cpp" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/Source/AMP_Example/Variant_MusicDemo/MusicDemoCharacter_GAS.h" beforeDir="false" afterPath="$PROJECT_DIR$/Source/AMP_Example/Variant_MusicDemo/MusicDemoCharacter_GAS.h" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/Source/AMP_Example/Variant_MusicDemo/MusicDemoTags.cpp" beforeDir="false" afterPath="$PROJECT_DIR$/Source/AMP_Example/Variant_MusicDemo/MusicDemoTags.cpp" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/Source/AMP_Example/Variant_MusicDemo/MusicDemoTags.h" beforeDir="false" afterPath="$PROJECT_DIR$/Source/AMP_Example/Variant_MusicDemo/MusicDemoTags.h" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/Plugins/AdaptiveMusic/Source/AdaptiveMusicEditor/Private/SAdaptiveMusicOverview.cpp" beforeDir="false" afterPath="$PROJECT_DIR$/Plugins/AdaptiveMusic/Source/AdaptiveMusicEditor/Private/SAdaptiveMusicOverview.cpp" afterDir="false" />
     </list>
     <option name="SHOW_DIALOG" value="false" />
     <option name="HIGHLIGHT_CONFLICTS" value="true" />
@@ -212,7 +165,7 @@
       <workItem from="1797726030090" duration="749000" />
       <workItem from="1797729670665" duration="2342000" />
       <workItem from="1797799603952" duration="4185000" />
-      <workItem from="1797825812700" duration="14373000" />
+      <workItem from="1797825812700" duration="16659000" />
     </task>
     <servers />
   </component>

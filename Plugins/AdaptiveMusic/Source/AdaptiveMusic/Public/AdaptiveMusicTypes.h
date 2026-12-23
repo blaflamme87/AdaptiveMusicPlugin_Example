@@ -18,11 +18,15 @@ class UMidiFile;
 UENUM(BlueprintType)
 enum class EAdaptiveMusicQuantization : uint8
 {
+	/** Right away, wherever the song is. */
 	Immediate,
+	/** On the next beat. */
 	Beat,
+	/** On the next bar line (the first beat of the next bar). */
 	Bar,
-	/** Next multiple of the song's BarsPerPhrase. */
+	/** On the first bar of the next phrase (bar 1, 5, 9... with the song's Bars Per Phrase of 4). */
 	Phrase,
+	/** When the playing section ends: it loops back, moves to its Next Section, or the song wraps to the top. */
 	SectionEnd
 };
 
@@ -30,9 +34,13 @@ enum class EAdaptiveMusicQuantization : uint8
 UENUM(BlueprintType)
 enum class EAdaptiveMusicCompare : uint8
 {
+	/** Attribute < Value. */
 	Less,
+	/** Attribute <= Value. */
 	LessOrEqual,
+	/** Attribute > Value. */
 	Greater,
+	/** Attribute >= Value. */
 	GreaterOrEqual
 };
 
@@ -66,52 +74,67 @@ enum class EAdaptiveMusicResumeSnap : uint8
 	Section
 };
 
-/** One stem: a riff/pattern of a layer's instrument. */
+/**
+ * One stem of a layer: one take of its instrument (for example the Guitar layer's normal riff, or a palm-muted one).
+ * Every variant of every layer plays in sync the whole time; only the one in use is audible.
+ */
 USTRUCT(BlueprintType)
 struct FAdaptiveMusicLayerVariant
 {
 	GENERATED_BODY()
 
+	/** Names this variant (Music.Variant.*), so Music components and Default Variant can pick it. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Music", meta = (Categories = "Music.Variant"))
 	FGameplayTag VariantTag;
 
+	/** The stem audio. Every stem of a song must have the same length and sample rate, and start on bar 1. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Music")
 	TObjectPtr<USoundWave> Wave = nullptr;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Music")
+	/** Volume of this stem in dB, to balance it against the others (0 = as recorded). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Music", meta = (Units = "dB"))
 	float GainDb = 0.0f;
 
-	/** Layers silenced while this variant is audible. */
+	/**
+	 * Layers silenced while this variant is audible. Example: a guitar stem with drums baked in suppresses the Drums
+	 * layer, so the drums don't play twice.
+	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Music", meta = (Categories = "Music.Layer"))
 	FGameplayTagContainer SuppressLayers;
 
 	/** Gain applied to suppressed layers. -100 = fully off, -12 = duck. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Music")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Music", meta = (Units = "dB"))
 	float SuppressGainDb = -100.0f;
 };
 
-/** One instrument of a song, with its variants. */
+/** One instrument of a song (Drums, Bass, Guitar...), with its variants. Music components turn layers on and off. */
 USTRUCT(BlueprintType)
 struct FAdaptiveMusicLayer
 {
 	GENERATED_BODY()
 
+	/** Names this layer (Music.Layer.*). Music component entries ask for layers by this tag. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Music", meta = (Categories = "Music.Layer"))
 	FGameplayTag LayerTag;
 
+	/** The layer's stems (takes). At least one. Which one is heard: Default Variant, unless an entry picks another. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Music")
 	TArray<FAdaptiveMusicLayerVariant> Variants;
 
+	/** On by default: the layer plays whenever the song plays, unless an entry turns it off (Layers Off). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Music")
 	bool bStartEnabled = false;
 
+	/** Variant heard when no entry picks one. Empty = the first variant. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Music", meta = (Categories = "Music.Variant"))
 	FGameplayTag DefaultVariant;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Music", meta = (ClampMin = "20.0", ClampMax = "20000.0"))
+	/** Low-pass cutoff of the layer when nothing muffles it. 20000 = open (no filtering). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Music", meta = (ClampMin = "20.0", ClampMax = "20000.0", Units = "Hz"))
 	float DefaultCutoffHz = 20000.0f;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Music")
+	/** Volume of the layer in dB (0 = unchanged). Added to its variant's gain and the song's volume. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Music", meta = (Units = "dB"))
 	float DefaultGainDb = 0.0f;
 };
 
@@ -121,19 +144,23 @@ struct FAdaptiveMusicSection
 {
 	GENERATED_BODY()
 
+	/** Names this section (Music.Section.*), for Start Section, Next Section, start options and Go To Section. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Music", meta = (Categories = "Music.Section"))
 	FGameplayTag SectionTag;
 
+	/** First bar of the section (1 = the start of the song). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Music", meta = (ClampMin = "1"))
 	int32 StartBar = 1;
 
+	/** How many bars long the section is. It ends after bar Start Bar + Length Bars - 1. Sections must not overlap. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Music", meta = (ClampMin = "1"))
 	int32 LengthBars = 4;
 
+	/** At its end the section starts over from its first bar, until something moves the music on (Go To Section, another song). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Music")
 	bool bLoop = true;
 
-	/** Where to go when a non-looping section ends. Empty = continue linearly. */
+	/** Where to go when a non-looping section ends (exactly on its last bar line). Empty = play on into the next bars. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Music", meta = (Categories = "Music.Section"))
 	FGameplayTag NextSection;
 };
@@ -209,6 +236,7 @@ struct ADAPTIVEMUSIC_API FAdaptiveMusicStinger
 {
 	GENERATED_BODY()
 
+	/** The one-shot to play. Empty = no stinger. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Music")
 	TObjectPtr<USoundBase> Sound = nullptr;
 
@@ -220,6 +248,7 @@ struct ADAPTIVEMUSIC_API FAdaptiveMusicStinger
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Music")
 	bool bWaitForStinger = true;
 
+	/** Volume of the stinger in dB (0 = as recorded). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Music", meta = (Units = "dB"))
 	float VolumeDb = 0.0f;
 
@@ -235,12 +264,17 @@ enum class EAdaptiveMusicEventKind : uint8
 {
 	/** The wanted song changed, or a song started playing. */
 	Song,
+	/** A stinger or transition one-shot played. */
 	Stinger,
+	/** A layer came in. */
 	LayerOn,
+	/** A layer went out. */
 	LayerOff,
 	/** A muffle or volume change on the mix. */
 	Effect,
+	/** The local player gained a tag some entry reads. */
 	TagAdded,
+	/** The local player lost a tag some entry reads. */
 	TagRemoved,
 	/** A Music component turned on or off, or changed mode. */
 	Request,
@@ -262,9 +296,11 @@ struct FAdaptiveMusicEvent
 	UPROPERTY(BlueprintReadOnly, Category = "Music")
 	double Time = 0.0;
 
+	/** What kind of change it was (colours the HUD line). */
 	UPROPERTY(BlueprintReadOnly, Category = "Music")
 	EAdaptiveMusicEventKind Kind = EAdaptiveMusicEventKind::Info;
 
+	/** The line itself, e.g. "GT_HeavyGuitars added because Player has Player.Weapon.Pistol (Armed)". */
 	UPROPERTY(BlueprintReadOnly, Category = "Music")
 	FString Text;
 };
@@ -275,16 +311,19 @@ struct FAdaptiveMusicTransition
 {
 	GENERATED_BODY()
 
-	/** Measured on the OUTGOING song's clock. */
+	/** When the switch happens, measured on the OUTGOING song's clock (for example on its next bar). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Music")
 	EAdaptiveMusicQuantization Quantization = EAdaptiveMusicQuantization::Immediate;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Music", meta = (ClampMin = "0.0"))
+	/** Seconds the outgoing song takes to fade out. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Music", meta = (ClampMin = "0.0", Units = "s"))
 	float FadeOutTime = 1.0f;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Music", meta = (ClampMin = "0.0"))
+	/** Seconds the incoming song takes to fade in. Ignored after a start stinger it waited for (it comes in at full volume on the beat). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Music", meta = (ClampMin = "0.0", Units = "s"))
 	float FadeInTime = 0.5f;
 
+	/** Optional one-shot played at the moment of the switch (on top of the songs' own start and finish stingers). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Music")
 	TObjectPtr<USoundBase> Stinger = nullptr;
 
@@ -299,6 +338,7 @@ struct FAdaptiveMusicLayerMixState
 {
 	GENERATED_BODY()
 
+	/** The layer is on (audible unless suppressed). */
 	UPROPERTY(BlueprintReadOnly, Category = "Music")
 	bool bEnabled = false;
 
@@ -306,9 +346,11 @@ struct FAdaptiveMusicLayerMixState
 	UPROPERTY(BlueprintReadOnly, Category = "Music")
 	int32 VariantIndex = INDEX_NONE;
 
+	/** Low-pass cutoff now (the layer's default, or the lowest muffle that applies). */
 	UPROPERTY(BlueprintReadOnly, Category = "Music")
 	float CutoffHz = 20000.0f;
 
+	/** Layer volume in dB now (its default plus every effect that applies). */
 	UPROPERTY(BlueprintReadOnly, Category = "Music")
 	float GainDb = 0.0f;
 
@@ -324,6 +366,7 @@ struct FAdaptiveMusicLayerMixState
 	UPROPERTY(BlueprintReadOnly, Category = "Music")
 	EAdaptiveMusicQuantization Quantization = EAdaptiveMusicQuantization::Immediate;
 
+	/** Crossfade time (seconds) of the request that last changed this layer. */
 	UPROPERTY(BlueprintReadOnly, Category = "Music")
 	float FadeTime = 0.5f;
 };
