@@ -1,6 +1,5 @@
-// Music demo, PULL style: a GAS character. It never talks to the music system directly. It puts its state on
-// its AbilitySystemComponent as gameplay tags and attributes, and the music system reads the local player's
-// ability system every tick (Music component entries can check its tags and attributes).
+// Music demo character, GAS version. Health is a GAS attribute, and its state (weapon held, airborne, crouched,
+// hurt, dead) is loose gameplay tags on its own AbilitySystemComponent. It has no music code.
 
 #pragma once
 
@@ -20,11 +19,8 @@ class UGameplayEffect;
 class UMusicDemoAttributeSet;
 
 /**
- *  Shooter character whose health lives in GAS (UMusicDemoAttributeSet) and whose music state is loose
- *  gameplay tags on its own ASC. The music system PULLS from the ASC.
- *
- *  Compare with AMusicDemoCharacter: there's no tag cleanup on death or respawn here, because the ASC is
- *  on the pawn and dies with it. The next pawn's ASC starts clean.
+ *  Shooter character whose health lives in GAS (UMusicDemoAttributeSet) and whose state is loose
+ *  gameplay tags on its own ASC. The ASC is on the pawn and dies with it, so the next pawn starts clean.
  */
 UCLASS(abstract)
 class AMP_EXAMPLE_API AMusicDemoCharacter_GAS : public AShooterCharacter, public IAbilitySystemInterface
@@ -70,31 +66,31 @@ protected:
 	void OnCycleWeaponInput(const FInputActionValue& Value);
 
 	/** Tag added to the ASC while a weapon of this class (or a child class) is held. Set the weapon Blueprints here. */
-	UPROPERTY(EditDefaultsOnly, Category = "Music", meta = (ForceInlineRow))
-	TMap<TSubclassOf<AShooterWeapon>, FGameplayTag> WeaponMusicTags;
+	UPROPERTY(EditDefaultsOnly, Category = "State Tags", meta = (ForceInlineRow))
+	TMap<TSubclassOf<AShooterWeapon>, FGameplayTag> WeaponTags;
 
 	/** Tag added while the character is jumping or falling. */
-	UPROPERTY(EditDefaultsOnly, Category = "Music")
+	UPROPERTY(EditDefaultsOnly, Category = "State Tags")
 	FGameplayTag AirborneTag;
 
 	/** Tag added while the character is crouched. */
-	UPROPERTY(EditDefaultsOnly, Category = "Music")
+	UPROPERTY(EditDefaultsOnly, Category = "State Tags")
 	FGameplayTag CrouchTag;
 
 	/** Tag added while health is at or below HurtThreshold (and the character is alive). */
-	UPROPERTY(EditDefaultsOnly, Category = "Music")
+	UPROPERTY(EditDefaultsOnly, Category = "State Tags")
 	FGameplayTag HurtTag;
 
 	/** Tag added when the character dies. */
-	UPROPERTY(EditDefaultsOnly, Category = "Music")
+	UPROPERTY(EditDefaultsOnly, Category = "State Tags")
 	FGameplayTag DeadTag;
 
 	/** Health fraction (0-1) at or below which HurtTag is added. */
-	UPROPERTY(EditDefaultsOnly, Category = "Music", meta = (ClampMin = 0, ClampMax = 1))
+	UPROPERTY(EditDefaultsOnly, Category = "State Tags", meta = (ClampMin = 0, ClampMax = 1))
 	float HurtThreshold = 0.5f;
 
 	/** Effect applied by TakeDamage. Must read SetByCaller Data.Damage as a NEGATIVE Health modifier. */
-	UPROPERTY(EditDefaultsOnly, Category = "Music")
+	UPROPERTY(EditDefaultsOnly, Category = "Health")
 	TSubclassOf<UGameplayEffect> DamageEffectClass;
 
 	//~Begin APawn / AActor interface
@@ -116,7 +112,7 @@ public:
 
 	/**
 	 *  Steps through weapon slots: Direction > 0 = next, < 0 = previous. The slots are
-	 *  [Unarmed, then owned weapons in pickup order] and wrap around. Unarmed removes every weapon music tag.
+	 *  [Unarmed, then owned weapons in pickup order] and wrap around. Unarmed removes every weapon tag.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Input")
 	void CycleWeapon(int32 Direction);
@@ -131,9 +127,9 @@ protected:
 	void OnHealthChanged(const FOnAttributeChangeData& Data);
 
 	/** Adds or removes a loose tag on our ASC (count 1 or 0, so repeated calls are safe). */
-	void SetMusicTag(const FGameplayTag& Tag, bool bOn);
+	void SetStateTag(const FGameplayTag& Tag, bool bOn);
 
-	/** Returns the music tag for a weapon, walking up its class hierarchy. */
+	/** Returns the tag for a weapon (from WeaponTags), walking up its class hierarchy. */
 	FGameplayTag FindWeaponTag(const AShooterWeapon* Weapon) const;
 
 private:

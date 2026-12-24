@@ -22,8 +22,7 @@ public class AMP_Example : ModuleRules
 			"GameplayStateTreeModule",
 			"UMG",
 			"Slate",
-			// Music demo (Variant_MusicDemo + minotaur focus hookup)
-			"AdaptiveMusic",
+			// Music demo (Variant_MusicDemo)
 			"GameplayAbilities",
 			"GameplayTags"
 		});

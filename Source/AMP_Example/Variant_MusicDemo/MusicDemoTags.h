@@ -12,7 +12,7 @@ namespace MusicDemoTags
 	/** SetByCaller key the damage GameplayEffect reads its magnitude from (GAS character only). */
 	AMP_EXAMPLE_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Data_Damage);
 
-	/** Which weapon the player is holding. Each one drives its own stem. */
+	/** Which weapon the player is holding. */
 	AMP_EXAMPLE_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Player_Weapon);
 	AMP_EXAMPLE_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Player_Weapon_Pistol);
 	AMP_EXAMPLE_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Player_Weapon_Rifle);
@@ -24,7 +24,7 @@ namespace MusicDemoTags
 	AMP_EXAMPLE_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Player_State_Hurt);
 	AMP_EXAMPLE_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Player_State_Dead);
 
-	/** Minotaur state tags (set on its ability system by the AI controller; its Music component's modes follow them). */
+	/** Enemy state tags (set on the enemy's ability system by its AI). */
 	AMP_EXAMPLE_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Enemy_Hunting);
 	AMP_EXAMPLE_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Enemy_Minotaur_Searching);
 	AMP_EXAMPLE_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Enemy_Minotaur_Enraged);

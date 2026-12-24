@@ -4,12 +4,10 @@
 
 #include "AbilitySystemComponent.h"
 #include "AbilitySystemGlobals.h"
-#include "AdaptiveMusicComponent.h"
 #include "BehaviorTree/BehaviorTree.h"
 #include "BehaviorTree/BlackboardComponent.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
-#include "GameFramework/PlayerState.h"
 #include "MusicDemoTags.h"
 #include "Variant_MusicDemo/EnemyHealthComponent.h"
 #include "Perception/AIPerceptionComponent.h"
@@ -89,9 +87,8 @@ void AMinotaurAIController::OnUnPossess()
 	}
 	MinotaurPerception->OnTargetPerceptionUpdated.RemoveDynamic(this, &AMinotaurAIController::HandleTargetPerceptionUpdated);
 
-	// Clear the state tags before losing the pawn (its ability system and Music component live on it).
+	// Clear the state tags before losing the pawn (its ability system lives on it).
 	ClearStateTags();
-	SetMusicTargetPlayer(nullptr);
 
 	CurrentTarget.Reset();
 	Super::OnUnPossess();
@@ -298,52 +295,12 @@ void AMinotaurAIController::UpdateFightState()
 	{
 		// SetAIState(Attack) is called after CurrentTarget is set, so this is the one we're fighting.
 		bFightingPlayer = TargetPawn && TargetPawn->IsPlayerControlled();
-		if (bFightingPlayer)
-		{
-			SetMusicTargetPlayer(TargetPawn->GetPlayerState());
-		}
 	}
 	else if (CurrentState == EMinotaurAIState::Patrol)
 	{
 		bFightingPlayer = false;
 	}
-	// Investigate keeps bFightingPlayer (and the music target): searching for a player it was fighting still counts.
-	// A noise heard while patrolling investigates without touching the music.
-	if (!bFightingPlayer)
-	{
-		SetMusicTargetPlayer(nullptr);
-	}
+	// Investigate keeps bFightingPlayer: searching for a player it was fighting still counts.
+	// A noise heard while patrolling investigates without setting the state tags.
 	UpdateStateTags();
-}
-
-void AMinotaurAIController::SetMusicTargetPlayer(APlayerState* NewPlayer)
-{
-	if (!bTargetMusicAtPlayer)
-	{
-		NewPlayer = nullptr;
-	}
-	APlayerState* OldPlayer = MusicTargetPlayer.Get();
-	if (OldPlayer == NewPlayer)
-	{
-		return;
-	}
-	MusicTargetPlayer = NewPlayer;
-
-	const APawn* MyPawn = GetPawn();
-	if (!MyPawn)
-	{
-		return;
-	}
-	TInlineComponentArray<UAdaptiveMusicComponent*> MusicComponents(MyPawn);
-	for (UAdaptiveMusicComponent* Music : MusicComponents)
-	{
-		if (OldPlayer)
-		{
-			Music->RemoveMusicTarget(OldPlayer);
-		}
-		if (NewPlayer)
-		{
-			Music->AddMusicTarget(NewPlayer);
-		}
-	}
 }

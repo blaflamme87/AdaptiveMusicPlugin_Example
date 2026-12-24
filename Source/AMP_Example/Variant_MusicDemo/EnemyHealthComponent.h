@@ -24,7 +24,7 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FEnemyBlockedSignature, float, Dama
  *  so it layers on top of whatever is playing (walk, attack montage) without interrupting it.
  *
  *  Death: stops movement and AI (the controller is unpossessed and destroyed, which also releases the
- *  minotaur's music focus) and turns off the capsule. Then the mesh goes ragdoll (if bRagdollOnDeath and it
+ *  minotaur's state tags) and turns off the capsule. Then the mesh goes ragdoll (if bRagdollOnDeath and it
  *  has a physics asset), keeping its velocity plus a shove away from the killing hit. Without a physics asset
  *  it plays DeathAnimation once instead. The body is removed after CorpseLifeSpan.
  *

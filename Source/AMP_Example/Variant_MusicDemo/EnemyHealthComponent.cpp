@@ -154,7 +154,7 @@ void UEnemyHealthComponent::Die()
 		// Read before movement is stopped: the ragdoll carries on with it (a lunging spider keeps flying).
 		const FVector InheritedVelocity = Character->GetVelocity();
 
-		// Stop thinking and moving. Unpossessing also lets the minotaur controller release the music focus.
+		// Stop thinking and moving. Unpossessing also lets the minotaur controller clear its state tags.
 		if (AAIController* AIC = Cast<AAIController>(Character->GetController()))
 		{
 			if (UBrainComponent* Brain = AIC->GetBrainComponent())

@@ -14,7 +14,6 @@ class UAISenseConfig_Hearing;
 class UAISenseConfig_Damage;
 class UBehaviorTree;
 class UDamageType;
-class APlayerState;
 
 /** High-level behavior mode, mirrored into the blackboard as an enum key. */
 UENUM(BlueprintType)
@@ -123,19 +122,10 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "Minotaur|AI|Blackboard")
 	FName HomeLocationKey = TEXT("HomeLocation");
 
-	// --- Adaptive music -------------------------------------------------------------------------------
-	// The controller knows nothing about songs. While fighting a player it sets state tags on the pawn (below)
-	// and makes that player the target of every Music component on the pawn, so the music plays for the
-	// player it is after (each player in multiplayer hears only the enemies after them).
-
-	/** Make the player being fought the target of the pawn's Music components. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Minotaur|AI|Music")
-	bool bTargetMusicAtPlayer = true;
-
 	// --- State tags (GAS) ----------------------------------------------------------------------------
 	// While fighting a player, the controller puts state tags on the pawn's ability system component (add one
 	// in the Blueprint): HuntingTag while attacking, SearchingTag after losing them, EnragedTag at or below
-	// EnragedHealthFraction. A Music component on the pawn (entries When = Owner Has Tags) turns them into music.
+	// EnragedHealthFraction.
 
 	/** Set the state tags on the pawn's ability system component. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Minotaur|AI|State Tags")
@@ -166,17 +156,11 @@ protected:
 	/** Updates the fight state and state tags for the current AI state. Called from SetAIState. */
 	void UpdateFightState();
 
-	/** Makes NewPlayer (or nobody) the target of the pawn's Music components. */
-	void SetMusicTargetPlayer(APlayerState* NewPlayer);
-
 private:
 
 	EMinotaurAIState CurrentState = EMinotaurAIState::Patrol;
 
 	TWeakObjectPtr<AActor> CurrentTarget;
-
-	/** Player the pawn's Music components play for. Survives the player's respawn (PlayerState persists). */
-	TWeakObjectPtr<APlayerState> MusicTargetPlayer;
 
 	/** True from the moment it attacks a player until it gives up (drives the state tags). */
 	bool bFightingPlayer = false;

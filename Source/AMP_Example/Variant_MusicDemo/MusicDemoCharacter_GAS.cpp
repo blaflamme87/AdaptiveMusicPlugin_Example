@@ -1,4 +1,4 @@
-// Music demo, PULL style GAS character.
+// Music demo character, GAS version. See MusicDemoCharacter_GAS.h.
 
 #include "MusicDemoCharacter_GAS.h"
 
@@ -51,7 +51,7 @@ void AMusicDemoCharacter_GAS::BeginPlay()
 	HealthChangedHandle = AbilitySystem->GetGameplayAttributeValueChangeDelegate(UMusicDemoAttributeSet::GetHealthAttribute())
 		.AddUObject(this, &AMusicDemoCharacter_GAS::OnHealthChanged);
 
-	SetMusicTag(AirborneTag, GetCharacterMovement() && GetCharacterMovement()->IsFalling());
+	SetStateTag(AirborneTag, GetCharacterMovement() && GetCharacterMovement()->IsFalling());
 }
 
 void AMusicDemoCharacter_GAS::EndPlay(EEndPlayReason::Type EndPlayReason)
@@ -64,11 +64,10 @@ void AMusicDemoCharacter_GAS::EndPlay(EEndPlayReason::Type EndPlayReason)
 	Super::EndPlay(EndPlayReason);
 }
 
-void AMusicDemoCharacter_GAS::SetMusicTag(const FGameplayTag& Tag, bool bOn)
+void AMusicDemoCharacter_GAS::SetStateTag(const FGameplayTag& Tag, bool bOn)
 {
 	if (Tag.IsValid() && AbilitySystem)
 	{
-		// That's the whole "music hookup" on the GAS side: put a tag on the ASC. The context source does the rest.
 		AbilitySystem->SetLooseGameplayTagCount(Tag, bOn ? 1 : 0);
 	}
 }
@@ -82,7 +81,7 @@ FGameplayTag AMusicDemoCharacter_GAS::FindWeaponTag(const AShooterWeapon* Weapon
 
 	for (UClass* Class = Weapon->GetClass(); Class; Class = Class->GetSuperClass())
 	{
-		if (const FGameplayTag* Found = WeaponMusicTags.Find(Class))
+		if (const FGameplayTag* Found = WeaponTags.Find(Class))
 		{
 			return *Found;
 		}
@@ -149,12 +148,12 @@ void AMusicDemoCharacter_GAS::OnHealthChanged(const FOnAttributeChangeData& Data
 	OnDamaged.Broadcast(HealthPct);
 
 	const bool bDead = CurrentHP <= 0.f;
-	SetMusicTag(HurtTag, !bDead && HealthPct <= HurtThreshold);
+	SetStateTag(HurtTag, !bDead && HealthPct <= HurtThreshold);
 
 	if (bDead && !bDeathHandled)
 	{
 		bDeathHandled = true;
-		SetMusicTag(DeadTag, true);
+		SetStateTag(DeadTag, true);
 		Die();
 	}
 }
@@ -162,19 +161,19 @@ void AMusicDemoCharacter_GAS::OnHealthChanged(const FOnAttributeChangeData& Data
 void AMusicDemoCharacter_GAS::OnMovementModeChanged(EMovementMode PrevMovementMode, uint8 PreviousCustomMode)
 {
 	Super::OnMovementModeChanged(PrevMovementMode, PreviousCustomMode);
-	SetMusicTag(AirborneTag, GetCharacterMovement() && GetCharacterMovement()->IsFalling());
+	SetStateTag(AirborneTag, GetCharacterMovement() && GetCharacterMovement()->IsFalling());
 }
 
 void AMusicDemoCharacter_GAS::OnWeaponActivated_Implementation(AShooterWeapon* Weapon)
 {
 	Super::OnWeaponActivated_Implementation(Weapon);
-	SetMusicTag(FindWeaponTag(Weapon), true);
+	SetStateTag(FindWeaponTag(Weapon), true);
 }
 
 void AMusicDemoCharacter_GAS::OnWeaponDeactivated_Implementation(AShooterWeapon* Weapon)
 {
 	Super::OnWeaponDeactivated_Implementation(Weapon);
-	SetMusicTag(FindWeaponTag(Weapon), false);
+	SetStateTag(FindWeaponTag(Weapon), false);
 }
 
 void AMusicDemoCharacter_GAS::SetupPlayerInputComponent(UInputComponent* PlayerInputComponent)
@@ -251,7 +250,7 @@ void AMusicDemoCharacter_GAS::CycleWeapon(int32 Direction)
 		return;
 	}
 
-	// Deactivate calls OnWeaponDeactivated, which removes the old weapon's music tag.
+	// Deactivate calls OnWeaponDeactivated, which removes the old weapon's tag.
 	if (CurrentWeapon)
 	{
 		CurrentWeapon->DeactivateWeapon();
@@ -261,7 +260,7 @@ void AMusicDemoCharacter_GAS::CycleWeapon(int32 Direction)
 
 	if (CurrentWeapon)
 	{
-		// Calls OnWeaponActivated: anim classes, HUD ammo and the new weapon's music tag.
+		// Calls OnWeaponActivated: anim classes, HUD ammo and the new weapon's tag.
 		CurrentWeapon->ActivateWeapon(PlayerTag);
 	}
 	else
@@ -275,13 +274,13 @@ void AMusicDemoCharacter_GAS::CycleWeapon(int32 Direction)
 void AMusicDemoCharacter_GAS::OnStartCrouch(float HalfHeightAdjust, float ScaledHalfHeightAdjust)
 {
 	Super::OnStartCrouch(HalfHeightAdjust, ScaledHalfHeightAdjust);
-	SetMusicTag(CrouchTag, true);
+	SetStateTag(CrouchTag, true);
 }
 
 void AMusicDemoCharacter_GAS::OnEndCrouch(float HalfHeightAdjust, float ScaledHalfHeightAdjust)
 {
 	Super::OnEndCrouch(HalfHeightAdjust, ScaledHalfHeightAdjust);
-	SetMusicTag(CrouchTag, false);
+	SetStateTag(CrouchTag, false);
 }
 
 void AMusicDemoCharacter_GAS::Tick(float DeltaSeconds)

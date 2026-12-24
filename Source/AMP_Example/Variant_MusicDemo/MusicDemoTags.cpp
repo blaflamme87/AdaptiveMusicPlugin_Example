@@ -6,7 +6,7 @@ namespace MusicDemoTags
 {
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Data_Damage, "Data.Damage", "SetByCaller magnitude for the music demo damage effect.");
 
-	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Player_Weapon, "Player.Weapon", "Parent of the held-weapon music tags.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Player_Weapon, "Player.Weapon", "Parent of the held-weapon tags.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Player_Weapon_Pistol, "Player.Weapon.Pistol", "Player is holding the pistol.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Player_Weapon_Rifle, "Player.Weapon.Rifle", "Player is holding the rifle.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Player_Weapon_Launcher, "Player.Weapon.Launcher", "Player is holding the grenade launcher.");
