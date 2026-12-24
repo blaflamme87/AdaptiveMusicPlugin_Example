@@ -212,7 +212,20 @@ void AMusicDemoCharacter_GAS::SetupPlayerInputComponent(UInputComponent* PlayerI
 	if (CrouchAction)
 	{
 		Input->BindAction(CrouchAction, ETriggerEvent::Started, this, &AMusicDemoCharacter_GAS::OnCrouchPressed);
-		Input->BindAction(CrouchAction, ETriggerEvent::Completed, this, &AMusicDemoCharacter_GAS::OnCrouchReleased);
+	}
+	if (JumpAction)
+	{
+		// Jump while crouched: stand up now, so the jump the base class just asked for can happen.
+		// (ACharacter can't jump while crouched, and ACharacter::UnCrouch only stands up on the next movement update,
+		// after the jump press has already been dropped.)
+		Input->BindActionValueLambda(JumpAction, ETriggerEvent::Started, [this](const FInputActionValue&)
+		{
+			if (bIsCrouched)
+			{
+				UnCrouch();
+				GetCharacterMovement()->UnCrouch(false);
+			}
+		});
 	}
 }
 
@@ -269,4 +282,10 @@ void AMusicDemoCharacter_GAS::OnEndCrouch(float HalfHeightAdjust, float ScaledHa
 {
 	Super::OnEndCrouch(HalfHeightAdjust, ScaledHalfHeightAdjust);
 	SetMusicTag(CrouchTag, false);
+}
+
+void AMusicDemoCharacter_GAS::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+	CrouchView.Tick(*this, GetFirstPersonMesh(), DeltaSeconds);
 }

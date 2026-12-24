@@ -24,11 +24,11 @@ There are two ways: **push** (your code adds and removes tags on an Adaptive Mus
 
 | Character | Parent | How music state gets to the plugin |
 |---|---|---|
-| `BP_MusicCharacter` | C++ `AMusicDemoCharacter` (no GAS) | **Push:** adds and removes tags on the `Music` component on its PlayerController |
+| `BP_MusicCharacter` | C++ `AMusicDemoCharacter` (no GAS) | **Push:** adds and removes tags on the `AdaptiveMusic` component on its PlayerController |
 | `BP_MusicCharacter_GAS` | C++ `AMusicDemoCharacter_GAS` | **Pull:** keeps state as gameplay tags and attributes on its ability system; the music reads them directly (no music code) |
 | `BP_MusicCharacter_BpOnly` | `Character` (no project C++) | **Push from a Blueprint graph:** the same tags, set and cleared in Blueprint |
 
-- Each character has its own player controller and game mode (`BP_MusicDemoGameMode` / `_GAS` / `_BP`), set as the GameMode override of its map. The Blueprint-only one also has its own HUD.
+- Each character has its own player controller and game mode (`BP_MusicDemoGameMode` / `_GAS` / `_BpOnly`), set as the GameMode override of its map. The Blueprint-only one also has its own HUD.
 - On respawn the new pawn starts with clean music state (tested for the Blueprint-only character, whose graph clears its tags on death).
 
 ---
@@ -47,8 +47,7 @@ Everything goes through **Adaptive Music components** (plugin redesign, see [`Do
 | Hurt | Owner has `Player.State.Hurt` | Muffle to 1000 Hz |
 | Dead | Owner has `Player.State.Dead` | Muffle to 400 Hz (immediately) |
 
-- **Fire Spiders:** an ability system component and a `Music` component with one entry, Hunting (`Enemy.Hunting` or `Enemy.Minotaur.Searching`, set by their AI controller) → **Lead** layer (Solo Guitar). It stays on while any spider is after the player. Only Gnawing Truth has a Lead layer, so spiders never bring in Sawing Truth's solo.
-- `BP_MusicDirector` no longer has a music component; the level song comes from `LM_MusicDemo`.
+- **Fire Spiders:** an ability system component and an `AdaptiveMusic` component with one entry, Hunting (`Enemy.Hunting` or `Enemy.Minotaur.Searching`, set by their AI controller) → **Lead** layer (Solo Guitar). It stays on while any spider is after the player. Only Gnawing Truth has a Lead layer, so spiders never bring in Sawing Truth's solo.
 
 ### 3.1 Player tags and values
 | Tag | Set when | Music effect |
@@ -92,7 +91,6 @@ Songs and stems are project content under `/Game/MusicDemo/Audio` (source files 
 
 - **Gnawing Truth:** Drums and Bass always (unarmed); Heavy Guitars join with any weapon in hand (player's Armed entry); the Solo Guitar plays while any Fire Spider is after the player (spider Adaptive Music components). After the minotaur it comes back in at the start of its section (one section, so from the top).
 - **Sawing Truth:** starts from the top each fight. Drums and Bass while he searches; Heavy Guitars while he hunts or is enraged (his entries) or while the player holds any weapon (the player's Armed entry); Solo Guitars **only** while the player holds the grenade launcher (the player's Launcher entry on its own `Music.Layer.Solo` layer, so spiders can't trigger it).
-- Forward March and Alien Crash Landing (from ArchonCrucible) are still in the project but no longer used by the demo.
 - When the minotaur gives up or dies, Sawing Truth's outro stinger plays and Gnawing Truth waits for it (about 4.5 s), then resumes.
 - The level song comes from the level's music asset (`LM_MusicDemo`) and comes back in at the start of its section after the fight. Hurt and Dead muffling apply during both songs.
 
@@ -151,3 +149,9 @@ Earlier non-music entries are in [`Docs/Gameplay_Reference.md`](Docs/Gameplay_Re
 - **2026-12-23**
   - **Level music** now lives in a data asset, `LM_MusicDemo` (*Adaptive Music Level Settings*: Gnawing Truth, Explore), mapped to the three demo levels in Project Settings > Adaptive Music > Level Music. The player controllers no longer have a Level music entry. A game state can override it with the *Adaptive Music Level Settings Provider* interface. Tested in PIE on all three levels, plus a minotaur fight on the GAS level.
   - The music component shows as **Adaptive Music** in Add Component, and every instance is named `AdaptiveMusic` (was `MusicPlayer` on the controllers, `Music` on the enemies).
+  - Cleanup: Forward March and Alien Crash Landing (the old songs from ArchonCrucible) are deleted, and so is the empty `BP_MusicDirector` (it was placed in `LI_MusicDemoArena`). The stale `MusicFocus` data on the minotaur in `Lvl_FirstPerson` and on `BP_FireSpiderAIController` is gone.
+  - **Song Tag** on a song is optional now (no validation error without it).
+  - Saving a song regenerates its music MetaSound when its stems or tempo map changed (Project Settings > Adaptive Music > Regenerate MetaSound On Save).
+  - The plugin ships fewer example tags. The demo's own `Music.Variant.PalmMuted` moved to the project's `Config/Tags/MusicDemo.ini`.
+  - **Music Overview:** the Music States are an inline table at the top (State | Priority, add / remove); clicking a row opens that entry in the details panel; a new **Transition** column shows how each entry's song switches in and whether that comes from the entry or the song; the Level header shows the level music's transition too.
+  - **Music Overview bookmarks:** a star on each row and a **Bookmarked only** toggle, to see just the actors / Blueprints you're working with. Bookmarking a Blueprint also shows its spawned actors while playing.

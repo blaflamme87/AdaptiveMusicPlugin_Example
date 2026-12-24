@@ -23,17 +23,24 @@
 #include "IDetailsView.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "PropertyEditorModule.h"
+#include "PropertyPath.h"
+#include "SGameplayTagCombo.h"
 #include "ScopedTransaction.h"
+#include "Sound/SoundBase.h"
 #include "Styling/AppStyle.h"
 #include "Subsystems/AssetEditorSubsystem.h"
 #include "UObject/UObjectIterator.h"
 #include "Widgets/Docking/SDockTab.h"
 #include "Widgets/Input/SButton.h"
+#include "Widgets/Input/SCheckBox.h"
+#include "Widgets/Input/SNumericEntryBox.h"
 #include "Widgets/Input/SSearchBox.h"
 #include "Widgets/Input/SSegmentedControl.h"
+#include "Widgets/Images/SImage.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SExpandableArea.h"
+#include "Widgets/Layout/SScrollBox.h"
 #include "Widgets/Layout/SSplitter.h"
 #include "Widgets/Notifications/SNotificationList.h"
 #include "Widgets/Text/STextBlock.h"
@@ -55,11 +62,13 @@ namespace AdaptiveMusicOverviewPrivate
 
 	namespace Columns
 	{
+		static const FName Bookmark(TEXT("Bookmark"));
 		static const FName Owner(TEXT("Owner"));
 		static const FName Entry(TEXT("Entry"));
 		static const FName When(TEXT("When"));
 		static const FName Song(TEXT("Song"));
 		static const FName Priority(TEXT("Priority"));
+		static const FName Transition(TEXT("Transition"));
 		static const FName Layers(TEXT("Layers"));
 		static const FName Effect(TEXT("Effect"));
 		static const FName Live(TEXT("Live"));
@@ -186,6 +195,46 @@ namespace AdaptiveMusicOverviewPrivate
 		return Text;
 	}
 
+	/** "Next bar, fade 1s / 0.5s, resume, stinger X" */
+	static FString DescribeTransition(const FAdaptiveMusicTransition& Transition)
+	{
+		TArray<FString> Parts;
+		switch (Transition.Quantization)
+		{
+		case EAdaptiveMusicQuantization::Immediate:  Parts.Add(TEXT("Immediate")); break;
+		case EAdaptiveMusicQuantization::Beat:       Parts.Add(TEXT("Next beat")); break;
+		case EAdaptiveMusicQuantization::Bar:        Parts.Add(TEXT("Next bar")); break;
+		case EAdaptiveMusicQuantization::Phrase:     Parts.Add(TEXT("Next phrase")); break;
+		case EAdaptiveMusicQuantization::SectionEnd: Parts.Add(TEXT("Section end")); break;
+		}
+		Parts.Add(FString::Printf(TEXT("fade %gs / %gs"), Transition.FadeOutTime, Transition.FadeInTime));
+		const FAdaptiveMusicStartOptions& Start = Transition.StartOptions;
+		switch (Start.Mode)
+		{
+		case EAdaptiveMusicStartMode::FromStart: break;
+		case EAdaptiveMusicStartMode::Resume:    Parts.Add(TEXT("resume")); break;
+		case EAdaptiveMusicStartMode::Section:   Parts.Add(FString::Printf(TEXT("at %s"), *ShortTag(Start.Section, TEXT("Music.Section.")))); break;
+		case EAdaptiveMusicStartMode::Bar:       Parts.Add(FString::Printf(TEXT("at bar %d"), Start.Bar)); break;
+		}
+		if (Transition.Stinger)
+		{
+			Parts.Add(FString::Printf(TEXT("stinger %s"), *Transition.Stinger->GetName()));
+		}
+		return FString::Join(Parts, TEXT(", "));
+	}
+
+	/** The transition an entry's song switches in with, and where it comes from. Empty when the entry asks for no song. */
+	static FString DescribeEntryTransition(const UAdaptiveMusicComponent& Music, int32 EntryIndex)
+	{
+		const FAdaptiveMusicEntry* Entry = Music.Entries.IsValidIndex(EntryIndex) ? &Music.Entries[EntryIndex] : nullptr;
+		if (!Entry || !Entry->Song)
+		{
+			return FString();
+		}
+		return FString::Printf(TEXT("%s (%s)"), *DescribeTransition(Music.GetEntryTransition(EntryIndex)),
+			Entry->bOverrideTransition ? TEXT("entry override") : TEXT("song's Transition In"));
+	}
+
 	/** "+Guitar, -Drums, Guitar: PalmMuted" */
 	static FString DescribeLayers(const FAdaptiveMusicEntry& Entry)
 	{
@@ -284,6 +333,59 @@ namespace AdaptiveMusicOverviewPrivate
 		}
 	}
 
+	/**
+	 * Bookmarks, per user (Saved/Config/.../EditorPerProjectUserSettings.ini). The Global view bookmarks Blueprints,
+	 * the Level view bookmarks actors. In the Level view a row also counts as bookmarked when its Blueprint is, so
+	 * actors spawned while playing show up too.
+	 */
+	enum class EBookmark : uint8 { None, Actor, Blueprint };
+
+	namespace Bookmarks
+	{
+		static const TCHAR* Section = TEXT("AdaptiveMusic.Overview");
+
+		static TSet<FString>& Get()
+		{
+			static TSet<FString> Keys;
+			static bool bLoaded = false;
+			if (!bLoaded && GConfig)
+			{
+				bLoaded = true;
+				TArray<FString> Saved;
+				GConfig->GetArray(Section, TEXT("Bookmarks"), Saved, GEditorPerProjectIni);
+				Keys.Append(Saved);
+			}
+			return Keys;
+		}
+
+		static void Save()
+		{
+			if (GConfig)
+			{
+				TArray<FString> Sorted = Get().Array();
+				Sorted.Sort();
+				GConfig->SetArray(Section, TEXT("Bookmarks"), Sorted, GEditorPerProjectIni);
+				GConfig->Flush(false, GEditorPerProjectIni);
+			}
+		}
+
+		static FString BlueprintKey(const UBlueprint* Blueprint)
+		{
+			return Blueprint ? FString(TEXT("Blueprint:")) + Blueprint->GetPathName() : FString();
+		}
+
+		/** "Actor:<level package>/<actor label>": the same in the editor and while playing. */
+		static FString ActorKey(const AActor* Actor)
+		{
+			const UWorld* World = Actor ? Actor->GetWorld() : nullptr;
+			if (!World)
+			{
+				return FString();
+			}
+			return FString::Printf(TEXT("Actor:%s/%s"), *UWorld::RemovePIEPrefix(World->GetOutermost()->GetName()), *Actor->GetActorLabel());
+		}
+	}
+
 	class SAdaptiveMusicOverview;
 
 	class SOverviewRow : public SMultiColumnTableRow<FRowPtr>
@@ -303,6 +405,261 @@ namespace AdaptiveMusicOverviewPrivate
 		TWeakPtr<SAdaptiveMusicOverview> Overview;
 	};
 
+	/**
+	 * Music States table: State | Priority, highest first. Edits go straight to Project Settings > Adaptive Music
+	 * (Config/DefaultGame.ini).
+	 */
+	class SMusicStatesTable : public SCompoundWidget
+	{
+	public:
+		SLATE_BEGIN_ARGS(SMusicStatesTable) {}
+		SLATE_END_ARGS()
+
+		void Construct(const FArguments& InArgs)
+		{
+			ChildSlot
+			[
+				SAssignNew(RowsBox, SVerticalBox)
+			];
+			Rebuild();
+			SettingsChangedHandle = GetMutableDefault<UAdaptiveMusicSettings>()->OnSettingChanged().AddSP(this, &SMusicStatesTable::OnSettingsChanged);
+		}
+
+		virtual ~SMusicStatesTable() override
+		{
+			if (UObjectInitialized())
+			{
+				GetMutableDefault<UAdaptiveMusicSettings>()->OnSettingChanged().Remove(SettingsChangedHandle);
+			}
+		}
+
+		int32 NumStates() const { return GetDefault<UAdaptiveMusicSettings>()->MusicStates.Num(); }
+
+	private:
+		static FString StateName(const FGameplayTag& Tag)
+		{
+			return Tag.IsValid() ? ShortTag(Tag, TEXT("Music.State.")) : FString(TEXT("(none)"));
+		}
+
+		void Rebuild()
+		{
+			bRebuildPending = false;
+			RowsBox->ClearChildren();
+
+			TArray<TPair<FGameplayTag, int32>> States;
+			for (const TPair<FGameplayTag, int32>& Pair : GetDefault<UAdaptiveMusicSettings>()->MusicStates)
+			{
+				States.Add(Pair);
+			}
+			States.Sort([](const TPair<FGameplayTag, int32>& A, const TPair<FGameplayTag, int32>& B)
+			{
+				return A.Value != B.Value ? A.Value > B.Value : A.Key.ToString() < B.Key.ToString();
+			});
+
+			// Header.
+			RowsBox->AddSlot()
+			.AutoHeight()
+			.Padding(4.0f, 2.0f)
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().FillWidth(1.0f)
+				[
+					SNew(STextBlock).Font(FAppStyle::GetFontStyle("BoldFont")).Text(LOCTEXT("StatesCol_State", "State"))
+				]
+				+ SHorizontalBox::Slot().AutoWidth()
+				[
+					SNew(SBox).WidthOverride(110.0f)
+					[
+						SNew(STextBlock).Font(FAppStyle::GetFontStyle("BoldFont")).Text(LOCTEXT("StatesCol_Priority", "Priority"))
+						.ToolTipText(LOCTEXT("StatesCol_Priority_Tip", "When several songs are asked for, the one with the highest priority plays."))
+					]
+				]
+				+ SHorizontalBox::Slot().AutoWidth()
+				[
+					SNew(SBox).WidthOverride(28.0f)
+				]
+			];
+
+			for (const TPair<FGameplayTag, int32>& State : States)
+			{
+				const FGameplayTag KeyTag = State.Key;
+				RowsBox->AddSlot()
+				.AutoHeight()
+				.Padding(4.0f, 1.0f)
+				[
+					SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot()
+					.FillWidth(1.0f)
+					.VAlign(VAlign_Center)
+					[
+						SNew(SGameplayTagCombo)
+						.Filter(TEXT("Music.State"))
+						.Tag(KeyTag)
+						.OnTagChanged(this, &SMusicStatesTable::OnStateTagChanged, KeyTag)
+					]
+					+ SHorizontalBox::Slot()
+					.AutoWidth()
+					.VAlign(VAlign_Center)
+					[
+						SNew(SBox)
+						.WidthOverride(110.0f)
+						[
+							SNew(SNumericEntryBox<int32>)
+							.AllowSpin(true)
+							.MinSliderValue(0)
+							.MaxSliderValue(200)
+							.Value_Lambda([KeyTag]() -> TOptional<int32>
+							{
+								const int32* Priority = GetDefault<UAdaptiveMusicSettings>()->MusicStates.Find(KeyTag);
+								return Priority ? TOptional<int32>(*Priority) : TOptional<int32>();
+							})
+							.OnValueChanged(this, &SMusicStatesTable::OnPriorityChanged, KeyTag, false)
+							.OnValueCommitted_Lambda([this, KeyTag](int32 Value, ETextCommit::Type) { OnPriorityChanged(Value, KeyTag, true); })
+						]
+					]
+					+ SHorizontalBox::Slot()
+					.AutoWidth()
+					.VAlign(VAlign_Center)
+					.Padding(4.0f, 0.0f, 0.0f, 0.0f)
+					[
+						SNew(SButton)
+						.ButtonStyle(FAppStyle::Get(), "SimpleButton")
+						.ToolTipText(FText::Format(LOCTEXT("RemoveState_Tip", "Remove {0} from the table (it then counts as priority 0)."), FText::FromString(StateName(KeyTag))))
+						.OnClicked(this, &SMusicStatesTable::OnRemoveClicked, KeyTag)
+						[
+							SNew(SImage)
+							.Image(FAppStyle::GetBrush("Icons.Delete"))
+							.ColorAndOpacity(FSlateColor::UseForeground())
+						]
+					]
+				];
+			}
+
+			// Add a state: pick a Music.State tag that isn't in the table yet.
+			RowsBox->AddSlot()
+			.AutoHeight()
+			.Padding(4.0f, 4.0f, 4.0f, 2.0f)
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				.Padding(0.0f, 0.0f, 6.0f, 0.0f)
+				[
+					SNew(STextBlock)
+					.Text(LOCTEXT("AddState", "Add state:"))
+					.ColorAndOpacity(FSlateColor::UseSubduedForeground())
+				]
+				+ SHorizontalBox::Slot()
+				.FillWidth(1.0f)
+				.VAlign(VAlign_Center)
+				[
+					SNew(SGameplayTagCombo)
+					.Filter(TEXT("Music.State"))
+					.Tag(FGameplayTag())
+					.OnTagChanged(this, &SMusicStatesTable::OnAddState)
+				]
+			];
+		}
+
+		/** Writes the table to Project Settings and tells everyone that listens (Project Settings, this table). */
+		void Commit(UAdaptiveMusicSettings* Settings)
+		{
+			FProperty* Property = UAdaptiveMusicSettings::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UAdaptiveMusicSettings, MusicStates));
+			FPropertyChangedEvent Event(Property, EPropertyChangeType::ValueSet);
+			Settings->PostEditChangeProperty(Event);
+			Settings->TryUpdateDefaultConfigFile();
+		}
+
+		void OnPriorityChanged(int32 Value, FGameplayTag MusicTag, bool bCommit)
+		{
+			UAdaptiveMusicSettings* Settings = GetMutableDefault<UAdaptiveMusicSettings>();
+			if (int32* Priority = Settings->MusicStates.Find(MusicTag))
+			{
+				*Priority = Value;
+				if (bCommit)
+				{
+					Commit(Settings);
+				}
+			}
+		}
+
+		void OnStateTagChanged(const FGameplayTag NewTag, FGameplayTag OldTag)
+		{
+			UAdaptiveMusicSettings* Settings = GetMutableDefault<UAdaptiveMusicSettings>();
+			if (NewTag == OldTag || !Settings->MusicStates.Contains(OldTag))
+			{
+				return;
+			}
+			if (Settings->MusicStates.Contains(NewTag))
+			{
+				Notify(FText::Format(LOCTEXT("StateExists", "{0} is already in the Music States table."), FText::FromString(StateName(NewTag))), false);
+				RequestRebuild();
+				return;
+			}
+			const int32 Priority = Settings->MusicStates.FindAndRemoveChecked(OldTag);
+			if (NewTag.IsValid())
+			{
+				Settings->MusicStates.Add(NewTag, Priority);
+			}
+			Commit(Settings);
+		}
+
+		void OnAddState(const FGameplayTag NewTag)
+		{
+			UAdaptiveMusicSettings* Settings = GetMutableDefault<UAdaptiveMusicSettings>();
+			if (!NewTag.IsValid())
+			{
+				return;
+			}
+			if (Settings->MusicStates.Contains(NewTag))
+			{
+				Notify(FText::Format(LOCTEXT("StateExists", "{0} is already in the Music States table."), FText::FromString(StateName(NewTag))), false);
+				RequestRebuild();
+				return;
+			}
+			Settings->MusicStates.Add(NewTag, 0);
+			Commit(Settings);
+		}
+
+		FReply OnRemoveClicked(FGameplayTag ReplyTag)
+		{
+			UAdaptiveMusicSettings* Settings = GetMutableDefault<UAdaptiveMusicSettings>();
+			if (Settings->MusicStates.Remove(ReplyTag) > 0)
+			{
+				Commit(Settings);
+			}
+			return FReply::Handled();
+		}
+
+		void OnSettingsChanged(UObject*, FPropertyChangedEvent& Event)
+		{
+			// Only the Music States table; while a priority is being dragged the rows stay (their values update live).
+			if (Event.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(UAdaptiveMusicSettings, MusicStates) || Event.GetPropertyName() == NAME_None)
+			{
+				RequestRebuild();
+			}
+		}
+
+		/** Rebuilds next frame, not inside the callback of a widget that the rebuild would destroy. */
+		void RequestRebuild()
+		{
+			if (!bRebuildPending)
+			{
+				bRebuildPending = true;
+				RegisterActiveTimer(0.0f, FWidgetActiveTimerDelegate::CreateLambda([this](double, float)
+				{
+					Rebuild();
+					return EActiveTimerReturnType::Stop;
+				}));
+			}
+		}
+
+		TSharedPtr<SVerticalBox> RowsBox;
+		FDelegateHandle SettingsChangedHandle;
+		bool bRebuildPending = false;
+	};
+
 	class SAdaptiveMusicOverview : public SCompoundWidget
 	{
 	public:
@@ -313,6 +670,11 @@ namespace AdaptiveMusicOverviewPrivate
 		virtual ~SAdaptiveMusicOverview() override;
 
 		EViewMode GetMode() const { return Mode; }
+
+		/** Whether the row's actor (Level view) or Blueprint is bookmarked. */
+		EBookmark GetBookmark(const FRow& Row) const;
+		/** Bookmarks or un-bookmarks the row's actor (Level view) or Blueprint (Global view). */
+		void ToggleBookmark(const FRow& Row);
 
 		/** The world the Level view shows: the running game while playing, else the editor level. */
 		static UWorld* GetLevelWorld()
@@ -344,7 +706,6 @@ namespace AdaptiveMusicOverviewPrivate
 		void OnModeChanged(EViewMode NewMode);
 		void OnFilterChanged(const FText& Text);
 		void OnComponentPropertiesChanged(const FPropertyChangedEvent& Event);
-		void OnSettingsChanged(const FPropertyChangedEvent& Event);
 		FReply OnRefreshClicked();
 		FReply OnApplyToBlueprintClicked();
 		bool CanApplyToBlueprint() const;
@@ -353,9 +714,12 @@ namespace AdaptiveMusicOverviewPrivate
 		FText GetLiveStatusText() const;
 		EActiveTimerReturnType OnTimer(double InCurrentTime, float InDeltaTime);
 		void SelectComponent(UAdaptiveMusicComponent* Component);
+		/** Expands one entry of the selected component in the details panel and scrolls to it. */
+		void ShowEntry(int32 EntryIndex);
 
 		EViewMode Mode = EViewMode::Global;
 		FString FilterText;
+		bool bBookmarkedOnly = false;
 
 		TArray<FFoundComponent> Found;
 		/** For the Level view: what was found last, to notice spawns, deaths and Play starting or stopping. */
@@ -367,8 +731,9 @@ namespace AdaptiveMusicOverviewPrivate
 		TSharedPtr<SListView<FRowPtr>> ListView;
 		TSharedPtr<SHeaderRow> HeaderRow;
 		TSharedPtr<IDetailsView> DetailsView;
-		TSharedPtr<IDetailsView> SettingsView;
+		TSharedPtr<SMusicStatesTable> StatesTable;
 		TWeakObjectPtr<UAdaptiveMusicComponent> SelectedComponent;
+		int32 SelectedEntryIndex = INDEX_NONE;
 		FDelegateHandle EndPIEHandle;
 	};
 
@@ -385,6 +750,74 @@ namespace AdaptiveMusicOverviewPrivate
 
 	TSharedRef<SWidget> SOverviewRow::GenerateWidgetForColumn(const FName& ColumnName)
 	{
+		if (ColumnName == Columns::Bookmark)
+		{
+			if (!Row->bFirstOfComponent)
+			{
+				return SNullWidget::NullWidget;
+			}
+			auto GetState = [this]()
+			{
+				const TSharedPtr<SAdaptiveMusicOverview> Pinned = Overview.Pin();
+				return Pinned ? Pinned->GetBookmark(*Row) : EBookmark::None;
+			};
+			return SNew(SBox)
+				.HAlign(HAlign_Center)
+				.VAlign(VAlign_Center)
+				[
+					SNew(SButton)
+					.ButtonStyle(FAppStyle::Get(), "SimpleButton")
+					.ContentPadding(FMargin(1.0f))
+					.ToolTipText_Lambda([this, GetState]()
+					{
+						const TSharedPtr<SAdaptiveMusicOverview> Pinned = Overview.Pin();
+						const bool bLevel = Pinned && Pinned->GetMode() == EViewMode::Level;
+						switch (GetState())
+						{
+						case EBookmark::Actor:
+							return LOCTEXT("Bookmark_Actor", "Bookmarked. Click to remove the bookmark.");
+						case EBookmark::Blueprint:
+							return bLevel
+								? LOCTEXT("Bookmark_ViaBlueprint", "Bookmarked through its Blueprint (remove it in the Global view). Click to also bookmark this actor.")
+								: LOCTEXT("Bookmark_Blueprint", "Bookmarked: this Blueprint and, in the Level view, every actor made from it. Click to remove the bookmark.");
+						default:
+							return bLevel
+								? LOCTEXT("Bookmark_AddActor", "Bookmark this actor, to see it with \"Bookmarked only\". To include actors spawned while playing, bookmark their Blueprint in the Global view.")
+								: LOCTEXT("Bookmark_AddBlueprint", "Bookmark this Blueprint, to see it (and, in the Level view, its actors) with \"Bookmarked only\".");
+						}
+					})
+					.OnClicked_Lambda([this]()
+					{
+						if (const TSharedPtr<SAdaptiveMusicOverview> Pinned = Overview.Pin())
+						{
+							Pinned->ToggleBookmark(*Row);
+						}
+						return FReply::Handled();
+					})
+					[
+						SNew(SImage)
+						.Image_Lambda([GetState]()
+						{
+							return FAppStyle::GetBrush(GetState() == EBookmark::None ? "Icons.Star.Outline" : "Icons.Star");
+						})
+						.ColorAndOpacity_Lambda([this, GetState]()
+						{
+							const TSharedPtr<SAdaptiveMusicOverview> Pinned = Overview.Pin();
+							switch (GetState())
+							{
+							case EBookmark::Actor:
+								return FSlateColor(FLinearColor(1.0f, 0.75f, 0.1f));
+							case EBookmark::Blueprint:
+								// Dimmer in the Level view: bookmarked through the Blueprint, not this actor.
+								return FSlateColor(FLinearColor(1.0f, 0.75f, 0.1f, Pinned && Pinned->GetMode() == EViewMode::Level ? 0.45f : 1.0f));
+							default:
+								return FSlateColor::UseSubduedForeground();
+							}
+						})
+					]
+				];
+		}
+
 		const bool bBold = ColumnName == Columns::Owner || ColumnName == Columns::Live;
 		return SNew(SBox)
 			.Padding(FMargin(4.0f, 0.0f))
@@ -464,6 +897,10 @@ namespace AdaptiveMusicOverviewPrivate
 				? FText::FromString(FString::Printf(TEXT("%d (override)"), Priority))
 				: FText::AsNumber(Priority);
 		}
+		if (ColumnName == Columns::Transition)
+		{
+			return FText::FromString(DescribeEntryTransition(*Music, Row->EntryIndex));
+		}
 		if (ColumnName == Columns::Layers)
 		{
 			return FText::FromString(DescribeLayers(*Entry));
@@ -541,19 +978,10 @@ namespace AdaptiveMusicOverviewPrivate
 		}));
 		DetailsView->OnFinishedChangingProperties().AddSP(this, &SAdaptiveMusicOverview::OnComponentPropertiesChanged);
 
-		FDetailsViewArgs SettingsArgs;
-		SettingsArgs.bHideSelectionTip = true;
-		SettingsArgs.bAllowSearch = false;
-		SettingsArgs.NameAreaSettings = FDetailsViewArgs::HideNameArea;
-		SettingsArgs.bShowOptions = false;
-		SettingsView = PropertyEditor.CreateDetailView(SettingsArgs);
-		SettingsView->SetIsPropertyVisibleDelegate(FIsPropertyVisible::CreateLambda([](const FPropertyAndParent& PropertyAndParent)
+		if (GConfig)
 		{
-			const FProperty* Root = PropertyAndParent.ParentProperties.IsEmpty() ? &PropertyAndParent.Property : PropertyAndParent.ParentProperties.Last();
-			return Root && Root->GetFName() == GET_MEMBER_NAME_CHECKED(UAdaptiveMusicSettings, MusicStates);
-		}));
-		SettingsView->SetObject(GetMutableDefault<UAdaptiveMusicSettings>());
-		SettingsView->OnFinishedChangingProperties().AddSP(this, &SAdaptiveMusicOverview::OnSettingsChanged);
+			GConfig->GetBool(Bookmarks::Section, TEXT("bBookmarkedOnly"), bBookmarkedOnly, GEditorPerProjectIni);
+		}
 
 		HeaderRow = SNew(SHeaderRow);
 		BuildColumns();
@@ -590,6 +1018,29 @@ namespace AdaptiveMusicOverviewPrivate
 					SNew(SSearchBox)
 					.HintText(LOCTEXT("Search", "Filter by owner, entry, tag, song..."))
 					.OnTextChanged(this, &SAdaptiveMusicOverview::OnFilterChanged)
+				]
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				.Padding(0.0f, 0.0f, 8.0f, 0.0f)
+				[
+					SNew(SCheckBox)
+					.IsChecked_Lambda([this]() { return bBookmarkedOnly ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; })
+					.OnCheckStateChanged_Lambda([this](ECheckBoxState State)
+					{
+						bBookmarkedOnly = State == ECheckBoxState::Checked;
+						if (GConfig)
+						{
+							GConfig->SetBool(Bookmarks::Section, TEXT("bBookmarkedOnly"), bBookmarkedOnly, GEditorPerProjectIni);
+							GConfig->Flush(false, GEditorPerProjectIni);
+						}
+						RebuildRows();
+					})
+					.ToolTipText(LOCTEXT("BookmarkedOnly_Tip", "Show only bookmarked rows (click the star at the start of a row). In the Level view this includes actors made from bookmarked Blueprints."))
+					[
+						SNew(STextBlock)
+						.Text(LOCTEXT("BookmarkedOnly", "Bookmarked only"))
+					]
 				]
 				+ SHorizontalBox::Slot()
 				.AutoWidth()
@@ -633,6 +1084,29 @@ namespace AdaptiveMusicOverviewPrivate
 					.Text(this, &SAdaptiveMusicOverview::GetLiveStatusText)
 					.Visibility_Lambda([this]() { return GetLiveStatusText().IsEmpty() ? EVisibility::Collapsed : EVisibility::Visible; })
 				]
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				[
+					SNew(STextBlock)
+					.ColorAndOpacity(FLinearColor(1.0f, 0.75f, 0.1f))
+					.Visibility_Lambda([this]() { return bBookmarkedOnly ? EVisibility::Visible : EVisibility::Collapsed; })
+					.Text_Lambda([this]()
+					{
+						int32 Shown = 0;
+						const UAdaptiveMusicComponent* Last = nullptr;
+						for (const FRowPtr& Row : Rows)
+						{
+							if (Row->Component.Get() != Last)
+							{
+								Last = Row->Component.Get();
+								++Shown;
+							}
+						}
+						return Shown == 0 && FilterText.IsEmpty()
+							? LOCTEXT("NoBookmarks", "Bookmarked only: nothing bookmarked here yet. Untick it and click the star at the start of a row.")
+							: FText::Format(LOCTEXT("BookmarksShown", "Bookmarked only: showing {0} of {1}."), Shown, Found.Num());
+					})
+				]
 			]
 
 			// Music States priorities.
@@ -641,11 +1115,23 @@ namespace AdaptiveMusicOverviewPrivate
 			.Padding(4.0f, 0.0f)
 			[
 				SNew(SExpandableArea)
-				.InitiallyCollapsed(true)
-				.AreaTitle(LOCTEXT("MusicStates", "Music States (song priorities, Project Settings > Adaptive Music)"))
+				.InitiallyCollapsed(false)
+				.AreaTitle_Lambda([this]()
+				{
+					return FText::Format(LOCTEXT("MusicStates", "Music States ({0}): song priorities, highest wins. Same as Project Settings > Adaptive Music."),
+						StatesTable.IsValid() ? StatesTable->NumStates() : 0);
+				})
 				.BodyContent()
 				[
-					SettingsView.ToSharedRef()
+					SNew(SBox)
+					.MaxDesiredHeight(180.0f)
+					[
+						SNew(SScrollBox)
+						+ SScrollBox::Slot()
+						[
+							SAssignNew(StatesTable, SMusicStatesTable)
+						]
+					]
 				]
 			]
 
@@ -711,6 +1197,16 @@ namespace AdaptiveMusicOverviewPrivate
 		{
 			HeaderRow->AddColumn(SHeaderRow::Column(Id).DefaultLabel(Label).FillWidth(Fill).DefaultTooltip(Tip));
 		};
+		HeaderRow->AddColumn(SHeaderRow::Column(Columns::Bookmark)
+			.FixedWidth(26.0f)
+			.HAlignHeader(HAlign_Center)
+			.DefaultTooltip(LOCTEXT("Col_Bookmark_Tip", "Bookmarks: click a row's star, then tick \"Bookmarked only\" to see just those."))
+			.HeaderContent()
+			[
+				SNew(SImage)
+				.Image(FAppStyle::GetBrush("Icons.Star"))
+				.ColorAndOpacity(FSlateColor::UseSubduedForeground())
+			]);
 		Add(Columns::Owner, LOCTEXT("Col_Owner", "Owner"), 1.7f, LOCTEXT("Col_Owner_Tip", "Blueprint (Global) or actor (Level) with the Adaptive Music component. Double-click to open it."));
 		if (Mode == EViewMode::Level)
 		{
@@ -721,6 +1217,7 @@ namespace AdaptiveMusicOverviewPrivate
 		Add(Columns::When, LOCTEXT("Col_When", "When"), 1.8f, LOCTEXT("Col_When_Tip", "When the entry applies."));
 		Add(Columns::Song, LOCTEXT("Col_Song", "Song (State)"), 1.3f, LOCTEXT("Col_Song_Tip", "Song it asks for and its Music State; \"go to\" = section it jumps to."));
 		Add(Columns::Priority, LOCTEXT("Col_Priority", "Priority"), 0.6f, LOCTEXT("Col_Priority_Tip", "Song priority (from Music States, or the entry's override). Highest wins."));
+		Add(Columns::Transition, LOCTEXT("Col_Transition", "Transition"), 1.3f, LOCTEXT("Col_Transition_Tip", "How the music switches to this song: when (quantization), fades, where it starts, stinger. From the entry's override, or else the song's Transition In."));
 		Add(Columns::Layers, LOCTEXT("Col_Layers", "Layers"), 1.0f, LOCTEXT("Col_Layers_Tip", "+ layers it turns on, - layers it turns off, Layer: Variant = variant it plays."));
 		Add(Columns::Effect, LOCTEXT("Col_Effect", "Effect"), 1.1f, LOCTEXT("Col_Effect_Tip", "Muffle / volume change."));
 	}
@@ -851,6 +1348,10 @@ namespace AdaptiveMusicOverviewPrivate
 
 	bool SAdaptiveMusicOverview::PassesFilter(const FRow& Row) const
 	{
+		if (bBookmarkedOnly && GetBookmark(Row) == EBookmark::None)
+		{
+			return false;
+		}
 		if (FilterText.IsEmpty())
 		{
 			return true;
@@ -896,18 +1397,68 @@ namespace AdaptiveMusicOverviewPrivate
 		if (ListView)
 		{
 			ListView->RequestListRefresh();
-			// Keep the selected component selected.
+			// Keep the selected entry selected (or the first row of its component if the entry went away).
 			if (const UAdaptiveMusicComponent* Selected = SelectedComponent.Get())
 			{
+				FRowPtr Best;
 				for (const FRowPtr& Row : Rows)
 				{
 					if (Row->Component.Get() == Selected)
 					{
-						ListView->SetSelection(Row, ESelectInfo::Direct);
-						break;
+						if (!Best.IsValid() || Row->EntryIndex == SelectedEntryIndex)
+						{
+							Best = Row;
+						}
+						if (Row->EntryIndex == SelectedEntryIndex)
+						{
+							break;
+						}
 					}
 				}
+				if (Best.IsValid())
+				{
+					ListView->SetSelection(Best, ESelectInfo::Direct);
+				}
 			}
+		}
+	}
+
+	EBookmark SAdaptiveMusicOverview::GetBookmark(const FRow& Row) const
+	{
+		const TSet<FString>& Keys = Bookmarks::Get();
+		const UAdaptiveMusicComponent* Music = Row.Component.Get();
+		if (Mode == EViewMode::Level && Music && Keys.Contains(Bookmarks::ActorKey(Music->GetOwner())))
+		{
+			return EBookmark::Actor;
+		}
+		if (Keys.Contains(Bookmarks::BlueprintKey(Row.Blueprint.Get())))
+		{
+			return Mode == EViewMode::Global ? EBookmark::Actor : EBookmark::Blueprint;
+		}
+		return EBookmark::None;
+	}
+
+	void SAdaptiveMusicOverview::ToggleBookmark(const FRow& Row)
+	{
+		const UAdaptiveMusicComponent* Music = Row.Component.Get();
+		if (!Music)
+		{
+			return;
+		}
+		const FString Key = Mode == EViewMode::Level ? Bookmarks::ActorKey(Music->GetOwner()) : Bookmarks::BlueprintKey(Row.Blueprint.Get());
+		if (Key.IsEmpty())
+		{
+			return;
+		}
+		TSet<FString>& Keys = Bookmarks::Get();
+		if (Keys.Remove(Key) == 0)
+		{
+			Keys.Add(Key);
+		}
+		Bookmarks::Save();
+		if (bBookmarkedOnly)
+		{
+			RebuildRows();
 		}
 	}
 
@@ -930,7 +1481,40 @@ namespace AdaptiveMusicOverviewPrivate
 		if (Item.IsValid())
 		{
 			SelectComponent(Item->Component.Get());
+			// Only when the user picks a row, not when the list keeps its selection after a refresh.
+			if (SelectInfo != ESelectInfo::Direct)
+			{
+				SelectedEntryIndex = Item->EntryIndex;
+				ShowEntry(Item->EntryIndex);
+			}
 		}
+	}
+
+	void SAdaptiveMusicOverview::ShowEntry(int32 EntryIndex)
+	{
+		const UAdaptiveMusicComponent* Music = SelectedComponent.Get();
+		if (!Music || !Music->Entries.IsValidIndex(EntryIndex))
+		{
+			return;
+		}
+		FArrayProperty* EntriesProperty = CastField<FArrayProperty>(UAdaptiveMusicComponent::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UAdaptiveMusicComponent, Entries)));
+		if (!EntriesProperty)
+		{
+			return;
+		}
+		// Path Entries > Entries[EntryIndex]. The details panel builds its rows when it gets the object, so wait a frame.
+		TSharedRef<FPropertyPath> Path = FPropertyPath::CreateEmpty();
+		Path->AddProperty(FPropertyInfo(static_cast<FProperty*>(EntriesProperty)));
+		Path->AddProperty(FPropertyInfo(EntriesProperty->Inner, EntryIndex));
+		RegisterActiveTimer(0.0f, FWidgetActiveTimerDelegate::CreateLambda([this, Path](double, float)
+		{
+			if (DetailsView.IsValid())
+			{
+				DetailsView->ScrollPropertyIntoView(*Path, /*bExpandProperty*/ true);
+				DetailsView->HighlightProperty(*Path);
+			}
+			return EActiveTimerReturnType::Stop;
+		}));
 	}
 
 	void SAdaptiveMusicOverview::OnRowDoubleClicked(FRowPtr Item)
@@ -994,11 +1578,6 @@ namespace AdaptiveMusicOverviewPrivate
 		RebuildRows();
 	}
 
-	void SAdaptiveMusicOverview::OnSettingsChanged(const FPropertyChangedEvent& Event)
-	{
-		GetMutableDefault<UAdaptiveMusicSettings>()->TryUpdateDefaultConfigFile();
-	}
-
 	FReply SAdaptiveMusicOverview::OnRefreshClicked()
 	{
 		Rescan();
@@ -1042,15 +1621,17 @@ namespace AdaptiveMusicOverviewPrivate
 		}
 		if (Mode == EViewMode::Global)
 		{
-			return FText::Format(LOCTEXT("GlobalHeader", "{0} Adaptive Music components in Blueprints. Select a row to edit its component on the right; double-click to open the Blueprint."), NumComponents);
+			return FText::Format(LOCTEXT("GlobalHeader", "{0} Adaptive Music components in Blueprints. Click a row to open that entry on the right; double-click to open the Blueprint."), NumComponents);
 		}
 		const UWorld* World = FoundWorld.Get();
 		const bool bPlaying = World && World->IsGameWorld();
 		FString LevelMusicSource;
 		const UAdaptiveMusicLevelSettings* LevelMusic = UAdaptiveMusicLevelSettings::FindForWorld(World, &LevelMusicSource);
 		const FText LevelMusicText = LevelMusic
-			? FText::Format(LOCTEXT("LevelMusicLine", "Level music: {0} ({1}), from {2}."), FText::FromString(LevelMusic->GetName()),
-				FText::FromString(LevelMusic->Song ? LevelMusic->Song->GetName() : FString(TEXT("no song"))), FText::FromString(LevelMusicSource))
+			? FText::Format(LOCTEXT("LevelMusicLine", "Level music: {0} ({1}), from {2}. Transition: {3} ({4})."), FText::FromString(LevelMusic->GetName()),
+				FText::FromString(LevelMusic->Song ? LevelMusic->Song->GetName() : FString(TEXT("no song"))), FText::FromString(LevelMusicSource),
+				FText::FromString(DescribeTransition(LevelMusic->GetTransition())),
+				LevelMusic->bOverrideTransition ? LOCTEXT("LevelTransitionOverride", "level asset override") : LOCTEXT("LevelTransitionSong", "song's Transition In"))
 			: LOCTEXT("NoLevelMusicLine", "No level music (Project Settings > Adaptive Music > Level Music).");
 		return FText::Format(bPlaying
 				? LOCTEXT("LevelHeaderPlay", "{0} Adaptive Music components in the running game ({1}). Updates live; changes are lost when Play stops unless you Apply to Blueprint.\n{2}")

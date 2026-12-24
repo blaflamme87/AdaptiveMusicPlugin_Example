@@ -65,7 +65,7 @@ What you hear:
 | `Player.State.Hurt` | Health ≤ 50% and alive | Player character |
 | `Player.State.Dead` | Dead, waiting to respawn | Player character |
 | `Player.State.Airborne` | Jumping or falling (no entry uses it yet) | Player character |
-| `Player.State.Crouching` | Crouched (hold C or Left Ctrl) | Player character (`OnStartCrouch` / `OnEndCrouch`) |
+| `Player.State.Crouching` | Crouched (C or Left Ctrl toggles) | Player character (`OnStartCrouch` / `OnEndCrouch`) |
 | `Enemy.Hunting` / `Enemy.Minotaur.Searching` / `Enemy.Minotaur.Enraged` | Enemy state | Enemy AI controller |
 
 The C++ tags are in `MusicDemoTags.h/.cpp`; song layer tags in `Config/Tags/MusicDemo.ini` and the plugin's tag list.
@@ -107,7 +107,7 @@ Gameplay event ──► AMusicDemoCharacter ──► Adaptive Music component 
 ## 5. Blueprint only: push from a graph
 
 The same push approach in `BP_MusicCharacter_BpOnly` (parent: engine `Character`), with
-`BP_MusicDemoGameMode_BP`, `BP_MusicDemoPlayerController_BP` (holds the `AdaptiveMusic` component, respawns the
+`BP_MusicDemoGameMode_BpOnly`, `BP_MusicDemoPlayerController_BP` (holds the `AdaptiveMusic` component, respawns the
 character) and `UI_MusicDemoHUD_BP`.
 
 - Graph functions, one for one with the C++ character: `SetPushedTag`, `PushHealth`, `FindWeaponTag`,
@@ -162,7 +162,7 @@ the parent of the spiders' controller) does two things while it fights a player,
 - **Play** any of the three levels: they sound the same.
 - **Weapons:** the mouse wheel cycles Unarmed → each picked-up weapon. Unarmed drops the Guitar (unless the minotaur
   is hunting you).
-- **Crouch** (hold C or Left Ctrl) with a weapon out: the guitars go palm-muted. Crouched steps are also quieter, so
+- **Crouch** (press C or Left Ctrl; press again, or jump, to stand) with a weapon out: the guitars go palm-muted. Crouched steps are also quieter, so
   you can sneak up on the minotaur from behind.
 - **Health:** take hits for Hurt; green pickups heal 150 HP and lift it.
 - **Watch it:** the Music HUD (top right) says what changed and why. **Tools > Music Overview > Level** while

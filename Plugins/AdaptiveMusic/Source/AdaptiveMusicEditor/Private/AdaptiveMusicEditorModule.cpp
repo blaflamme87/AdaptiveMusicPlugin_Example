@@ -2,7 +2,14 @@
 
 #include "AdaptiveMusicEditorLibrary.h"
 #include "AdaptiveMusicEditorLog.h"
+#include "AdaptiveMusicSettings.h"
 #include "AdaptiveMusicSongDefinition.h"
+#include "Containers/Ticker.h"
+#include "Misc/CoreMisc.h"
+#include "Sound/SoundWave.h"
+#include "UObject/ObjectSaveContext.h"
+#include "UObject/Package.h"
+#include "UObject/UObjectHash.h"
 #include "ContentBrowserMenuContexts.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "Framework/Application/SlateApplication.h"
@@ -91,10 +98,18 @@ public:
 			.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "ClassIcon.AmbientSound"));
 
 		UToolMenus::RegisterStartupCallback(FSimpleMulticastDelegate::FDelegate::CreateRaw(this, &FAdaptiveMusicEditorModule::RegisterMenus));
+
+		PackageSavedHandle = UPackage::PackageSavedWithContextEvent.AddRaw(this, &FAdaptiveMusicEditorModule::OnPackageSaved);
 	}
 
 	virtual void ShutdownModule() override
 	{
+		UPackage::PackageSavedWithContextEvent.Remove(PackageSavedHandle);
+		if (RegenerateTickerHandle.IsValid())
+		{
+			FTSTicker::GetCoreTicker().RemoveTicker(RegenerateTickerHandle);
+			RegenerateTickerHandle.Reset();
+		}
 		if (FSlateApplication::IsInitialized())
 		{
 			FGlobalTabmanager::Get()->UnregisterNomadTabSpawner(AdaptiveMusicOverview::TabName);
@@ -107,6 +122,81 @@ public:
 	}
 
 private:
+	FDelegateHandle PackageSavedHandle;
+	FTSTicker::FDelegateHandle RegenerateTickerHandle;
+	/** Songs saved since the last check; their MetaSound is regenerated on the next tick if it is out of date. */
+	TArray<TWeakObjectPtr<UAdaptiveMusicSongDefinition>> SavedSongs;
+
+	/** A song with nothing to build from yet (no tempo map, or no stem waves) is left alone instead of failing loudly. */
+	static bool HasSomethingToGenerate(const UAdaptiveMusicSongDefinition& Song)
+	{
+		if (!Song.TempoMap)
+		{
+			return false;
+		}
+		for (const FAdaptiveMusicLayer& Layer : Song.Layers)
+		{
+			for (const FAdaptiveMusicLayerVariant& Variant : Layer.Variants)
+			{
+				if (Variant.Wave)
+				{
+					return true;
+				}
+			}
+		}
+		return false;
+	}
+
+	void OnPackageSaved(const FString& Filename, UPackage* Package, FObjectPostSaveContext SaveContext)
+	{
+		if (!Package || SaveContext.IsProceduralSave() || IsRunningCommandlet() || !UAdaptiveMusicSettings::Get()->bRegenerateMetaSoundOnSave)
+		{
+			return;
+		}
+		ForEachObjectWithPackage(Package, [this](UObject* Object)
+		{
+			if (UAdaptiveMusicSongDefinition* Song = Cast<UAdaptiveMusicSongDefinition>(Object))
+			{
+				SavedSongs.AddUnique(Song);
+			}
+			return true;
+		}, /*bIncludeNestedObjects*/ false);
+
+		// Not during the save itself: the generator saves the song again (and its MetaSound).
+		if (!SavedSongs.IsEmpty() && !RegenerateTickerHandle.IsValid())
+		{
+			RegenerateTickerHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateRaw(this, &FAdaptiveMusicEditorModule::RegenerateSavedSongs));
+		}
+	}
+
+	bool RegenerateSavedSongs(float /*DeltaTime*/)
+	{
+		RegenerateTickerHandle.Reset();
+		const TArray<TWeakObjectPtr<UAdaptiveMusicSongDefinition>> Songs = MoveTemp(SavedSongs);
+		SavedSongs.Reset();
+
+		TArray<FString> Lines;
+		bool bAllOk = true;
+		for (const TWeakObjectPtr<UAdaptiveMusicSongDefinition>& Weak : Songs)
+		{
+			UAdaptiveMusicSongDefinition* Song = Weak.Get();
+			if (!Song || !HasSomethingToGenerate(*Song) || !UAdaptiveMusicEditorLibrary::IsSongMetaSoundOutOfDate(Song))
+			{
+				continue;
+			}
+			FString Message;
+			const bool bOk = UAdaptiveMusicEditorLibrary::GenerateSongMetaSound(Song, /*bForce*/ false, Message);
+			bAllOk &= bOk;
+			UE_LOG(LogAdaptiveMusicEditor, Log, TEXT("Regenerated on save: %s"), *Message);
+			Lines.Add(Message);
+		}
+		if (!Lines.IsEmpty())
+		{
+			AdaptiveMusicEditor::Notify(FString::Join(Lines, TEXT("\n")), bAllOk);
+		}
+		return false;	// one shot
+	}
+
 	static FToolUIAction MakeAction(bool bForce)
 	{
 		FToolUIAction Action;

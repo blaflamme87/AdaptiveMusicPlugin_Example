@@ -21,6 +21,8 @@ public class AdaptiveMusicEditor : ModuleRules
 			{
 				"AdaptiveMusic",
 				"GameplayTags",
+				"GameplayTagsEditor",	// Music Overview: Music States table tag pickers
+				"DeveloperSettings",	// UDeveloperSettings::OnSettingChanged (Music States table refresh)
 				"UnrealEd",				// UEditorAssetSubsystem (delete / save)
 				"AssetRegistry",		// RegenerateAllSongs: find every song asset
 				"AssetTools",

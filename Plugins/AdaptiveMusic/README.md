@@ -9,7 +9,7 @@ Changes land on the beat.
 1. **Enable the plugin** (Edit > Plugins > Audio > Adaptive Music) and restart.
 2. **Make a song.** Create an *Adaptive Music Song Definition* data asset: a MIDI tempo map, and one layer per
    instrument (`Music.Layer.Drums`, `Music.Layer.Guitar`...) with its stem wave. Turn on **Start Enabled** for the
-   layers that always play. Right-click the song > **Generate Music MetaSound**.
+   layers that always play. Save it: its music MetaSound (`MSS_<Song>`) is generated next to it.
 3. **Check the priorities.** The plugin ships four Music States with default priorities: `Music.State.Explore` 0,
    `Music.State.Puzzle` 50, `Music.State.Combat` 75, `Music.State.Boss` 100. Change them, or add your own
    `Music.State.*` tags, in Project Settings > Plugins > Adaptive Music > **Music States**. (C++:
@@ -30,7 +30,8 @@ Changes land on the beat.
    Song = your boss song, State = `Music.State.Boss`). When it engages a player, call **Add Music Target(player)**
    on it; when it gives up, **Remove Music Target**. Its song wins over the level song (Boss 100 > Explore 0), and
    the level song comes back when it stops asking.
-7. **See it.** Tools > **Music Overview** shows every Adaptive Music component and entry in one table (live while playing).
+7. **See it.** Tools > **Music Overview** shows the Music States and every Adaptive Music component and entry in one
+   table (live while playing).
    Project Settings > Adaptive Music > **Show Music HUD** prints what the music does and why, in game.
 
 ## The model
@@ -131,6 +132,7 @@ controller's component must remove its tags when it dies, because the controller
 
 An *Adaptive Music Song Definition* contains:
 
+- **Song Tag** (optional): a `Music.Song.*` name for your own code to tell songs apart. The plugin doesn't use it.
 - **Tempo Map**: a Harmonix MIDI file with the song's tempo and time signature (tempo changes and mixed meters
   work). Required by the MetaSound generator. Bpm / Beats Per Bar / Beat Type only describe the song.
 - **Layers**: Layer Tag, Variants, Start Enabled, Default Variant, Default Cutoff Hz, Default Gain dB.
@@ -152,20 +154,34 @@ An *Adaptive Music Song Definition* contains:
 starting at bar 1). Validation warns above **Stem Warning Threshold** stems (48). `Loading Behavior = Retain On
 Load` on stems avoids cold decoders.
 
-**Regenerate after changes.** The generated MetaSound (`MSS_<Song>`, next to the song) is built from the stems and
-tempo map. After changing layers, variants, waves or the tempo map: right-click the song > **Generate Music
-MetaSound** (skips songs that are up to date) or **Force Regenerate**; **Tools > Adaptive Music > Regenerate All
-Songs** does every song. Data validation warns "MetaSound out of date".
+**The generated MetaSound** (`MSS_<Song>`, next to the song) is built from the stems and tempo map. Saving a song
+regenerates it when layers, variants, waves or the tempo map changed (a song without a tempo map or any stem wave yet
+is left alone); a notification says so. Turn that off with Project Settings > Adaptive Music > **Regenerate MetaSound
+On Save**. By hand: right-click the song > **Generate Music MetaSound** (skips songs that are up to date) or **Force
+Regenerate**; **Tools > Adaptive Music > Regenerate All Songs** does every song. Data validation warns "MetaSound out
+of date".
+
+**Tags.** The plugin ships the four Music States and a few example tags: layers (`Music.Layer.Drums`, Bass, Guitar,
+Synth, Strings, Pad, Perc, Choir, Lead, FX), variants (`Music.Variant.A`, `B`) and sections (`Music.Section.Intro`,
+`Main`, `Outro`). Add your own under the same roots in Project Settings > Gameplay Tags.
 
 ## Music Overview (editor)
 
-**Tools > Music Overview**: every Adaptive Music component in one table, one row per entry (When, Song, Priority, Layers,
-Effect). Select a row to edit its component on the right.
+**Tools > Music Overview**: every Adaptive Music component in one table, one row per entry (When, Song, Priority,
+Transition, Layers, Effect). Click a row to edit its component on the right, with that entry opened.
+- **Music States** (at the top): the priority table, State | Priority, highest first. Change a priority, swap a
+  state, remove one, or add one with **Add state**. It's the same table as Project Settings > Adaptive Music.
+- **Transition** column: how the entry's song switches in (when, fades, where it starts, stinger), and where that
+  comes from: the **entry override** or the **song's Transition In**.
 - **Global**: every Blueprint in the project with an Adaptive Music component. Edits change the Blueprint.
 - **Level**: the actors in the open level; while playing, the running game, live: which entries apply now (**ON**),
-  whose song wins, who each plays for. **Apply to Blueprint** copies an instance's entries to its Blueprint, so
-  tuning done while playing can be kept.
-- **Music States** (collapsed at the top) edits the priority table.
+  whose song wins, who each plays for. The header shows the level music, where it came from, and its transition
+  (the **level asset override** or the song's Transition In). **Apply to Blueprint** copies an instance's entries to
+  its Blueprint, so tuning done while playing can be kept.
+- **Bookmarks**: click the star at the start of a row to bookmark it, then tick **Bookmarked only** to see just
+  those, e.g. the few things you're working on in one part of a level. The Global view bookmarks Blueprints, the Level
+  view bookmarks actors. In the Level view, actors made from a bookmarked Blueprint show up too (dimmer star), which
+  covers enemies spawned while playing. Bookmarks are per user (`Saved/Config/.../EditorPerProjectUserSettings.ini`).
 
 ## Debugging
 
@@ -180,12 +196,13 @@ Effect). Select a row to edit its component on the right.
 
 Project Settings > Plugins > Adaptive Music: **Music States** (priorities), **Music Sound Class** (so your volume
 settings apply), **Level Change Grace Seconds** (3 s: the old song keeps playing while the next level's Music
-components load; then, with no request, it fades out), **Stem Warning Threshold**, **Show Music HUD**, **Music HUD
-Widget Class**.
+components load; then, with no request, it fades out), **Level Music** / **Default Level Music**, **Regenerate MetaSound On Save**, **Stem Warning
+Threshold**, **Show Music HUD**, **Music HUD Widget Class**.
 
 ## Requirements
 
-- Unreal Engine 5.9; the **Harmonix**, **Metasound** and **GameplayAbilities** plugins (enabled as dependencies).
+- Unreal Engine 5.9; the **Harmonix**, **Metasound**, **GameplayAbilities** and **GameplayTagsEditor** plugins
+  (enabled as dependencies).
   GAS is only *used* if your actors have ability systems; tags pushed with Add Music Tag work without it.
 
 ## Troubleshooting
@@ -199,7 +216,8 @@ Widget Class**.
 - **A tag entry never applies.** The tag must be on the owner (its ability system, or Add Music Tag on this
   component), and for server-evaluated components it must exist on the server. The Music HUD with Show Detail Lines
   lists player tag changes.
-- **"MetaSound out of date" / silence after editing a song.** Regenerate it.
+- **"MetaSound out of date" / silence after editing a song.** Save the song (or right-click > Generate Music
+  MetaSound). A song with no tempo map or no stem waves isn't generated.
 - **Stems drift or click at the loop point.** Stems must be as long as the tempo map's loop and aligned to bar 1.
 - **A Variants or Go To Section ask does nothing.** The current song has no such variant on that layer, or no such
   section. Variants only change what an enabled layer plays.

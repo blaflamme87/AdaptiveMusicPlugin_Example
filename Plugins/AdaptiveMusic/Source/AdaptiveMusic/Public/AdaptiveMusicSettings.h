@@ -67,6 +67,13 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category = "Debug", meta = (MetaClass = "/Script/UMG.UserWidget"))
 	FSoftClassPath MusicHUDWidgetClass;
 
+	/**
+	 * Editor: when you save a song whose stems or clock changed, its music MetaSound is regenerated (and saved) right
+	 * after. Off = only by hand (right-click the song > Generate Music MetaSound).
+	 */
+	UPROPERTY(Config, EditAnywhere, Category = "Editor")
+	bool bRegenerateMetaSoundOnSave = true;
+
 	/** Song validation warns above this many stems (each stem decodes continuously). */
 	UPROPERTY(Config, EditAnywhere, Category = "Music", meta = (ClampMin = "1"))
 	int32 StemWarningThreshold = 48;

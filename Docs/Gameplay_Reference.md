@@ -16,6 +16,10 @@ Task tracking lives in [`CosmicMinotaur_TODO.md`](../CosmicMinotaur_TODO.md). Se
 | Height (nav agent) | ~192 cm, uses the **Default** nav agent |
 | Health | **None yet**. Minotaur hits call `ApplyDamage`, but nothing listens |
 
+**Crouch view (music demo characters, 2026-12-23).** The first-person camera sits on the arms' `head` socket, and the arms hang off the body mesh. When crouching, `ACharacter` moves the body mesh back up by the capsule's height change so the feet stay on the floor, which cancelled the drop, so the view stayed at standing height. The three music demo characters now ease the arms (and camera) down by that change (96 → 40 half height = 56 cm) and back up when standing: `FMusicDemoCrouchView` (`Source/AMP_Example/Variant_MusicDemo/MusicDemoCrouchView.*`), ticked by `AMusicDemoCharacter` and `AMusicDemoCharacter_GAS`; Event Tick in `BP_MusicCharacter_BpOnly` (variables in its Crouch category; `CrouchViewSpeed` 12 ≈ 0.15 s). The template character is unchanged. Tested in PIE after the full build, all three characters (`Lvl_MusicDemo`, `_GAS`, `_BpOnly`): First Person Camera world Z 161.9 standing → ~106 crouched → 161.9 standing again.
+
+**Crouch is a toggle (2026-12-23).** C / Left Ctrl toggles crouch. Jumping while crouched stands up and jumps: `ACharacter` can't jump while crouched, and a jump press that fails is cleared at the end of that movement update, so the stand-up has to happen first. C++ characters: an extra Jump binding stands up at once (`UnCrouch()` + `CharacterMovement->UnCrouch(false)`), so the base class's jump goes through the same frame. `BP_MusicCharacter_BpOnly` can't call the immediate stand-up, so it sets `JumpAfterStand`, and On End Crouch waits a tick (Delay Until Next Tick) and jumps. Tested in PIE with real key presses on all three: C, release → stays crouched; Space → standing and rising (~+270 cm/s); C, C → standing.
+
 ### 2.1 Noise (stealth hook)
 Component `BPC_PlayerNoise` (`/Game/FirstPerson/Blueprints`) reports AI hearing events for the player. It is on `BP_FirstPersonCharacter` and on the three music demo characters (`BP_MusicCharacter`, `_GAS`, `_BpOnly`, component `PlayerNoise`):
 
@@ -80,7 +84,8 @@ States (enum `EMinotaurAIState`, BB key `AIState`):
    - Otherwise → Move To `TargetActor`.
    - The charge sits above the swing, so getting into swing reach doesn't cut a charge short.
 2. **Investigate** → Move To `InvestigateLocation` → look around → back to **Patrol**.
-3. **Patrol** → EQS `EQS_MinotaurPatrol` (reachable points 3–15 m away, favouring farther ones, with some randomness) → Move To → wait 2–4 s.
+3. **Patrol** → EQS `EQS_MinotaurPatrol` (reachable points 4–15 m away, favouring farther ones, with some randomness) → Move To → wait 2–4 s.
+   - **Patrol area (2026-12-23):** patrol points must be within **17.5 m** (2D) of the actor tagged `MinotaurPatrolCenter`, found by the EQS context `EQC_MinotaurPatrolCenter`. In the music demo that's the `MinotaurPatrolCenter` target point at the arena's center in `LI_MusicDemoArena` (the inner wall is at about 20 m), so he patrols the arena and not the outer hallway. If no patrol point is in reach (say he chased the player into the hallway), a second option picks the nearest reachable point inside the area, so he walks back in. Chasing and investigating still go anywhere. A level without the marker (`Lvl_FirstPerson`) patrols as before: the context falls back to the minotaur himself.
 
 ### 3.6 Combat
 | Parameter | Value | Where |
@@ -228,7 +233,7 @@ First-person template defaults (WASD, mouse look, Space to jump; touch interface
 |---|---|
 | Mouse wheel up / down | Next / previous weapon slot |
 | Left Shift (template swap key) | **Nothing**: removed on the music demo characters |
-| C or Left Ctrl (hold) | Crouch (all three music demo characters; `IA_Crouch` in `IMC_MusicDemo`). Quieter footsteps, and the music's guitars go palm-muted |
+| C or Left Ctrl (toggle) | Crouch: press to crouch, press again to stand; Space while crouched stands up and jumps (all three music demo characters; `IA_Crouch` in `IMC_MusicDemo`). Quieter footsteps, and the music's guitars go palm-muted |
 
 - Slots are **Unarmed**, then each picked-up weapon in pickup order. They wrap around both ways. There's no inventory beyond that; picking up a new weapon still equips it right away.
 - **Unarmed** hides the weapon and puts the arms and body back on the character's own anim Blueprints (`ABP_FP_Copy`, `ABP_Unarmed`). The ammo counter shows 0/0. It removes the weapon music tag, so Forward March drops its Guitar.

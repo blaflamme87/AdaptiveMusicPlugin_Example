@@ -122,10 +122,6 @@ EDataValidationResult UAdaptiveMusicSongDefinition::IsDataValid(FDataValidationC
 	auto Error = [&Context](const FString& Message) { Context.AddError(FText::FromString(Message)); };
 	auto Warning = [&Context](const FString& Message) { Context.AddWarning(FText::FromString(Message)); };
 
-	if (!SongTag.IsValid())
-	{
-		Error(TEXT("SongTag is not set."));
-	}
 	if (Layers.IsEmpty())
 	{
 		Error(TEXT("The song has no layers."));

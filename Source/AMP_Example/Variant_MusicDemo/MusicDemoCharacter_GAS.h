@@ -8,6 +8,7 @@
 #include "AbilitySystemInterface.h"
 #include "GameplayEffectTypes.h"
 #include "GameplayTagContainer.h"
+#include "MusicDemoCrouchView.h"
 #include "ShooterCharacter.h"
 #include "MusicDemoCharacter_GAS.generated.h"
 
@@ -50,15 +51,18 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "Input")
 	TObjectPtr<UInputAction> CycleWeaponAction;
 
-	/** Hold to crouch. */
+	/** Press to crouch, press again to stand. Jumping while crouched stands up and jumps. */
 	UPROPERTY(EditAnywhere, Category = "Input")
 	TObjectPtr<UInputAction> CrouchAction;
 
-	void OnCrouchPressed() { Crouch(); }
-	void OnCrouchReleased() { UnCrouch(); }
+	void OnCrouchPressed() { if (bIsCrouched) { UnCrouch(); } else { Crouch(); } }
 
 	virtual void OnStartCrouch(float HalfHeightAdjust, float ScaledHalfHeightAdjust) override;
 	virtual void OnEndCrouch(float HalfHeightAdjust, float ScaledHalfHeightAdjust) override;
+
+	/** Eases the first-person view down while crouched (see FMusicDemoCrouchView). */
+	virtual void Tick(float DeltaSeconds) override;
+	FMusicDemoCrouchView CrouchView;
 
 	virtual void SetupPlayerInputComponent(UInputComponent* PlayerInputComponent) override;
 

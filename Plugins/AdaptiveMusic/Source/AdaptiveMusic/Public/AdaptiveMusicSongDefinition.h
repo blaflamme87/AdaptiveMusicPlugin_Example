@@ -22,7 +22,7 @@ class ADAPTIVEMUSIC_API UAdaptiveMusicSongDefinition : public UDataAsset
 	GENERATED_BODY()
 
 public:
-	/** Identifies this song (Music.Song.*). */
+	/** Optional name for this song (Music.Song.*), for your own code to tell songs apart. The plugin itself doesn't need it. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Song", meta = (Categories = "Music.Song"))
 	FGameplayTag SongTag;
 
